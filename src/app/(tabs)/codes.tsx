@@ -12,13 +12,13 @@ export default function Codes() {
   const connected = obd.status === 'connected';
   const { shownVin } = obd;
   /** Another car may be looked at meanwhile. */
-  const here = connected && (obd.demo || shownVin === obd.car?.vin);
-  const history = here && obd.demo ? [] : obd.scans.filter((x) => x.vin === shownVin);
+  const here = connected && shownVin === obd.car?.vin;
+  const history = obd.scans.filter((x) => x.vin === shownVin);
   const lastScan = here ? (obd.scan ?? history[0]) : history[0];
 
   return (
     <Page title="შეცდომის კოდები">
-      {!(connected && obd.demo) && <CarPicker />}
+      <CarPicker />
       <View style={s.card}>
         {here ? (
           <Button primary label={obd.busy === 'scan' ? 'იკითხება…' : 'კოდების წაკითხვა'} disabled={!!obd.busy} onPress={() => obd.act('scan')} />
@@ -36,7 +36,7 @@ export default function Codes() {
       </View>
       {lastScan && (
         <View style={s.card}>
-          <Scan scan={lastScan} eventOf={here && obd.demo ? undefined : (code) => findCode(obd.codeLog, shownVin, code)} />
+          <Scan scan={lastScan} eventOf={(code) => findCode(obd.codeLog, shownVin, code)} />
           {history.filter((x) => x.at !== lastScan.at).map((x) => <OldScan key={x.at} scan={x} />)}
         </View>
       )}

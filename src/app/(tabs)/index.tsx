@@ -18,7 +18,7 @@ export default function Home() {
       <Page title="ჩემი OBD">
         <Warnings voltage={obd.voltage} fuelPercent={obd.values[FUEL_LEVEL_PID]} />
         <View style={s.card}>
-          <Text style={s.ok}>{obd.demo ? 'დემო რეჟიმი: მონაცემები გამოგონილია' : 'დაკავშირებულია'}</Text>
+          <Text style={s.ok}>{obd.demo ? `დემო რეჟიმი: მონაცემები გამოგონილია${obd.site.address ? ', საიტზე ცალკე მანქანად იგზავნება' : ''}` : 'დაკავშირებულია'}</Text>
           <Car vin={obd.car?.vin} demo={obd.demo} />
           <Text style={s.dim} selectable>VIN: {obd.car?.vin ?? 'მანქანა არ გასცემს'}</Text>
           <Text style={s.dim}>აკუმულატორი {obd.voltage?.toFixed(1) ?? '–'} V</Text>

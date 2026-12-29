@@ -6,6 +6,7 @@ import { lookUpVehicle, type Vehicle } from './vehicle';
 
 type State = 'none' | 'searching' | 'found' | 'unknown' | 'offline';
 
+const DEMO: Vehicle = { make: 'დემო', model: 'მანქანა' };
 const RETRY_MS = 15000;
 
 const key = (vin: string) => VEHICLE_PREFIX + vin;
@@ -29,8 +30,10 @@ export function useVehicle(vin: string | undefined, demo: boolean, onSaved: () =
       setState(st);
       setVehicle(v);
     };
-    if (demo) show('found', { make: 'დემო', model: 'მანქანა' });
-    else if (!vin) show('none');
+    if (demo) {
+      show('found', DEMO);
+      if (vin) keep(vin, DEMO).catch(() => {});
+    } else if (!vin) show('none');
     else {
       show('searching');
       (async () => {

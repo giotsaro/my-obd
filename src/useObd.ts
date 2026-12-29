@@ -161,7 +161,7 @@ export function useObd() {
   }, []);
 
   /** Checks for trouble codes without being asked. Only a change is worth a line in the history. */
-  const checkHealth = async (e: Elm327, isDemo: boolean) => {
+  const checkHealth = async (e: Elm327) => {
     if (busyNow.current) return;
     setBusy('scan');
     try {
@@ -169,7 +169,6 @@ export function useObd() {
       if (elm.current !== e) return;
       setScan(result);
       const before = scansNow.current.find((x) => x.vin === e.vin);
-      if (isDemo) return;
       if (!before || codesOf(before) !== codesOf(result)) await storeScan(result).catch(() => {});
       else noteScan(result);
     } catch {
@@ -181,8 +180,8 @@ export function useObd() {
 
   const remote = useRemote({
     access: site.access,
-    // Not in demo mode, and only while the adapter is connected.
-    online: !demo && !!site.address && (status === 'connected' || status === 'asleep'),
+    // The demo is a car of its own there, so that the site can be tried without a real one.
+    online: !!site.address && (status === 'connected' || status === 'asleep'),
     allowed: () => settingsNow.current.remoteClear,
     asleep: () => !!elm.current && !live.current,
     wake: () => {
@@ -225,16 +224,14 @@ export function useObd() {
     setError(undefined);
     setStatus('connected');
     const follow = !isDemo && settingsNow.current.parking;
-    if (!isDemo) {
-      save();
-      await beginTrip(e.vin);
-      if (follow) await startFollowing().catch(() => {});
-    }
-    await checkHealth(e, isDemo);
+    save();
+    await beginTrip(e.vin);
+    if (follow) await startFollowing().catch(() => {});
+    await checkHealth(e);
     let scannedAt = Date.now();
     let lightAt = scannedAt;
     let light = JSON.stringify(await e.warningLight().catch(() => undefined));
-    if (!isDemo && active()) {
+    if (active()) {
       live.current = { e, seen };
       remote.check();
     }
@@ -258,7 +255,7 @@ export function useObd() {
         if (v !== undefined) seen.voltage = v;
         setVoltage(v);
       },
-      onSample: (x) => !isDemo && addToTrip(x, follow),
+      onSample: (x) => addToTrip(x, follow),
       onRound: async () => {
         if (Date.now() - lightAt >= LIGHT_EVERY_MS) {
           lightAt = Date.now();
@@ -266,7 +263,7 @@ export function useObd() {
           if (now !== light || lightAt - scannedAt >= SCAN_EVERY_MS) {
             light = now;
             scannedAt = lightAt;
-            await checkHealth(e, isDemo);
+            await checkHealth(e);
           }
         }
         if (!active() || Date.now() - savedAt < SAVE_EVERY_MS) return;
@@ -276,22 +273,20 @@ export function useObd() {
     });
 
     if (live.current?.e === e) live.current = undefined;
-    if (!isDemo) {
-      endTrip();
-      if (follow) {
-        const place = await stopFollowing().catch(() => undefined);
-        if (place) {
-          const here = { ...place, vin: e.vin };
-          const all = [here, ...(await loadParked()).filter((p) => p.vin !== e.vin)];
-          setParked(all);
-          AsyncStorage.setItem(PARKED_KEY, JSON.stringify(all)).catch(() => {});
-        }
+    endTrip();
+    if (follow) {
+      const place = await stopFollowing().catch(() => undefined);
+      if (place) {
+        const here = { ...place, vin: e.vin };
+        const all = [here, ...(await loadParked()).filter((p) => p.vin !== e.vin)];
+        setParked(all);
+        AsyncStorage.setItem(PARKED_KEY, JSON.stringify(all)).catch(() => {});
       }
-      // Unless another car is being connected already, keep the very last readings.
-      if (!elm.current || active()) save();
-      if (Object.keys(seen.values).length) await addReading(seen).catch(() => {});
-      site.send();
     }
+    // Unless another car is being connected already, keep the very last readings.
+    if (!elm.current || active()) save();
+    if (Object.keys(seen.values).length) await addReading(seen).catch(() => {});
+    site.send();
     return why;
   };
 
@@ -483,13 +478,13 @@ export function useObd() {
           return;
         }
         const before: SavedScan = { ...(await e.scan()), at: new Date().toISOString(), vin: e.vin, freezeFrame: await e.freezeFrame() };
-        if (!demo) await storeScan(before).catch(() => {});
+        await storeScan(before).catch(() => {});
         await e.clearDtcs();
         await new Promise((r) => setTimeout(r, SETTLE_MS));
       }
       const result: SavedScan = { ...(await e.scan()), at: new Date().toISOString(), vin: e.vin };
       setScan(result);
-      if (!demo) await storeScan(result).catch(() => {});
+      await storeScan(result).catch(() => {});
     } catch (err) {
       if (elm.current === e) setError(explain(err, settingsNow.current.link === 'ble'));
     } finally {
@@ -497,10 +492,11 @@ export function useObd() {
     }
   };
 
-  const connectedCar = status === 'connected' && !demo ? car : undefined;
+  const connectedCar = status === 'connected' ? car : undefined;
   const newest = connectedCar ?? lastCar;
   const cars = [...new Set([...(newest ? [newest.vin] : []), ...trips.map((t) => t.vin), ...scans.map((x) => x.vin), ...parked.map((p) => p.vin)])];
-  const shownVin = viewed ? viewed.vin : newest?.vin;
+  // Only the demo was tried so far: it is not kept as the last car.
+  const shownVin = viewed ? viewed.vin : newest ? newest.vin : cars[0];
   const showCar = (vin?: string) => setViewed({ vin });
   /** The model of a car has just become known. */
   const onVehicle = useCallback(() => {
