@@ -48,8 +48,10 @@ a.trip[aria-current] { background: var(--hover); box-shadow: inset 0 0 0 2px var
 .trip-list, .split-page { display: grid; align-content: start; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .split { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 20px; align-items: start; }
 .split .trip-list { position: sticky; top: 77px; max-height: calc(100dvh - 93px); overflow-y: auto; overscroll-behavior: contain; gap: 8px; padding-right: 6px; scrollbar-width: thin; }
-/* Below the note of the example the list has less room. */
+/* Below the note of the example and the choice of cars the list has less room. */
 .demo ~ .split .trip-list { max-height: calc(100dvh - 176px); }
+.cars ~ .split .trip-list { max-height: calc(100dvh - 166px); }
+.demo ~ .cars ~ .split .trip-list { max-height: calc(100dvh - 249px); }
 .split .trip { padding: 12px 14px; gap: 2px; }
 .split .map { height: calc(100dvh - 350px); min-height: 380px; }
 .map { height: min(60vh, 440px); border-radius: 14px; background: var(--card); z-index: 0; }
