@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
 import { Text, View } from 'react-native';
-import { Car, LastCar, Readings } from '../components/car';
-import { Button, Page, s } from '../components/ui';
-import { useObdContext } from '../ObdContext';
+import { Car, LastCar, Readings } from '../../components/car';
+import { Button, Page, s } from '../../components/ui';
+import { SPEED_PID } from '../../obd/pids';
+import { useObdContext } from '../../ObdContext';
 
 export default function Home() {
   const obd = useObdContext();
@@ -17,6 +18,7 @@ export default function Home() {
           <Car vin={obd.car?.vin} demo={obd.demo} />
           <Text style={s.dim} selectable>VIN: {obd.car?.vin ?? 'მანქანა არ გასცემს'}</Text>
           <Text style={s.dim}>აკუმულატორი {obd.voltage?.toFixed(1) ?? '–'} V</Text>
+          {obd.car?.pids.some((p) => p.pid === SPEED_PID) && <Button primary label="სიჩქარე დიდ ეკრანზე" onPress={() => router.navigate('/speed')} />}
         </View>
         <Readings pids={obd.car?.pids ?? []} values={obd.values} fuel={obd.fuel} showFuel={!!obd.car?.hasFuel} />
       </Page>

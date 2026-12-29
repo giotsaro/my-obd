@@ -1,8 +1,8 @@
 import { useRouter } from 'expo-router';
 import { ActivityIndicator, Text, TextInput, View } from 'react-native';
-import { Internet } from '../components/internet';
-import { Button, C, Page, s } from '../components/ui';
-import { useObdContext } from '../ObdContext';
+import { Internet } from '../../components/internet';
+import { Button, C, Page, s } from '../../components/ui';
+import { useObdContext } from '../../ObdContext';
 
 export default function Connect() {
   return (

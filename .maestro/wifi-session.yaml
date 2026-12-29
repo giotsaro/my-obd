@@ -20,6 +20,19 @@ appId: com.myobd.app
 - scrollUntilVisible:
     element: "საწვავის ხარჯი.*"
 - takeScreenshot: shots/home
+- scrollUntilVisible:
+    element: "სიჩქარე დიდ ეკრანზე"
+    direction: UP
+- tapOn: "სიჩქარე დიდ ეკრანზე"
+- extendedWaitUntil:
+    visible: "[0-9]{2}"
+    timeout: 10000
+- takeScreenshot: shots/speed
+- setOrientation: LANDSCAPE_LEFT
+- assertVisible: "დახურვა"
+- takeScreenshot: shots/speed-landscape
+- setOrientation: PORTRAIT
+- tapOn: "დახურვა"
 - tapOn: "კოდები"
 - tapOn: "კოდების წაკითხვა"
 - scrollUntilVisible:

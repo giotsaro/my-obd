@@ -7,12 +7,14 @@ export type Pid = {
   decode: (b: number[]) => number;
 };
 
+export const SPEED_PID = 0x0d;
+
 const percent = (b: number[]) => (b[0] * 100) / 255;
 const temp = (b: number[]) => b[0] - 40;
 
 export const PIDS: Pid[] = [
   { pid: 0x0c, bytes: 2, label: 'ძრავის ბრუნი', unit: 'ბრ/წთ', digits: 0, decode: (b) => (b[0] * 256 + b[1]) / 4 },
-  { pid: 0x0d, bytes: 1, label: 'სიჩქარე', unit: 'კმ/სთ', digits: 0, decode: (b) => b[0] },
+  { pid: SPEED_PID, bytes: 1, label: 'სიჩქარე', unit: 'კმ/სთ', digits: 0, decode: (b) => b[0] },
   { pid: 0x05, bytes: 1, label: 'გამაგრილებელი', unit: '°C', digits: 0, decode: temp },
   { pid: 0x04, bytes: 1, label: 'ძრავის დატვირთვა', unit: '%', digits: 0, decode: percent },
   { pid: 0x11, bytes: 1, label: 'დროსელი', unit: '%', digits: 0, decode: percent },

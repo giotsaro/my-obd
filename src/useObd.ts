@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Elm327, type ScanResult } from './obd/elm327';
 import type { FuelUse } from './obd/fuel';
-import type { Pid } from './obd/pids';
+import { SPEED_PID, type Pid } from './obd/pids';
 import { ObdError } from './obd/protocol';
 import { createDemoTransport } from './obd/simulator';
 import { createTcpTransport } from './obd/tcp';
@@ -20,7 +20,7 @@ const CAR_KEY = 'lastCar';
 const SAVE_EVERY_MS = 5000;
 const MAX_SCANS = 50;
 const POLL_PAUSE_MS = 150;
-const SPEED_PID = 0x0d;
+const SPEED_PAUSE_MS = 50;
 
 function explain(e: unknown): string {
   switch (e instanceof ObdError ? e.code : undefined) {
@@ -54,12 +54,18 @@ export function useObd() {
   const [lastCar, setLastCar] = useState<SavedCar>();
   const [busy, setBusy] = useState<'scan' | 'clear'>();
   const elm = useRef<Elm327>(undefined);
+  const speedOnly = useRef(false);
 
   useEffect(() => {
     AsyncStorage.getItem(SETTINGS_KEY).then((s) => s && setSettings(JSON.parse(s)));
     AsyncStorage.getItem(SCANS_KEY).then((s) => s && setScans(JSON.parse(s)));
     AsyncStorage.getItem(CAR_KEY).then((s) => s && setLastCar(JSON.parse(s)));
     return () => elm.current?.close();
+  }, []);
+
+  /** Asks for nothing but the speed, so that it updates as fast as the adapter can. */
+  const setSpeedOnly = useCallback((on: boolean) => {
+    speedOnly.current = on;
   }, []);
 
   const disconnect = useCallback(() => {
@@ -80,8 +86,16 @@ export function useObd() {
     save();
     let savedAt = 0;
     while (elm.current === e) {
+      const speed = speedOnly.current && e.pids.find((p) => p.pid === SPEED_PID);
+      if (speed) {
+        const v = await e.read(speed).catch(() => undefined);
+        if (elm.current === e) setValues((old) => ({ ...old, [SPEED_PID]: v }));
+        // Lets the screen draw even if the adapter answers at once.
+        await new Promise((r) => setTimeout(r, SPEED_PAUSE_MS));
+        continue;
+      }
       for (const pid of e.pids) {
-        if (elm.current !== e) break;
+        if (elm.current !== e || speedOnly.current) break;
         // One unanswered reading blanks its tile; a dead link ends the loop through onDisconnect.
         const v = await e.read(pid).catch(() => undefined);
         if (v !== undefined) {
@@ -178,5 +192,5 @@ export function useObd() {
     }
   };
 
-  return { settings, setSettings, status, demo, error, car, values, fuel, voltage, scan, scans, lastCar, busy, connect, disconnect, act };
+  return { settings, setSettings, status, demo, error, car, values, fuel, voltage, scan, scans, lastCar, busy, connect, disconnect, act, setSpeedOnly };
 }

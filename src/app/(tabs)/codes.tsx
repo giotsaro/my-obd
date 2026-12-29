@@ -1,8 +1,8 @@
 import { useRouter } from 'expo-router';
 import { Text, View } from 'react-native';
-import { Clear, OldScan, Scan } from '../components/codes';
-import { Button, Page, s } from '../components/ui';
-import { useObdContext } from '../ObdContext';
+import { Clear, OldScan, Scan } from '../../components/codes';
+import { Button, Page, s } from '../../components/ui';
+import { useObdContext } from '../../ObdContext';
 
 export default function Codes() {
   const obd = useObdContext();

@@ -1,28 +1,18 @@
 import { useKeepAwake } from 'expo-keep-awake';
-import { NativeTabs } from 'expo-router/native-tabs';
+import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { C } from '../components/ui';
 import { ObdProvider, useObdContext } from '../ObdContext';
 
-export default function Layout() {
+export default function RootLayout() {
   return (
     <ObdProvider>
       <StatusBar style="light" />
       <KeepAwakeWhileConnected />
-      <NativeTabs tintColor={C.accent} backgroundColor={C.card}>
-        <NativeTabs.Trigger name="index">
-          <NativeTabs.Trigger.Label>მთავარი</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon sf="car.fill" />
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="codes">
-          <NativeTabs.Trigger.Label>კოდები</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon sf="exclamationmark.triangle.fill" />
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="connect">
-          <NativeTabs.Trigger.Label>დაკავშირება</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon sf="wifi" />
-        </NativeTabs.Trigger>
-      </NativeTabs>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg } }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="speed" options={{ presentation: 'fullScreenModal' }} />
+      </Stack>
     </ObdProvider>
   );
 }
