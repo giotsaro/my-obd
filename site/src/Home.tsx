@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Chart } from './Chart';
 import { codesOf } from './Codes';
-import { clock, duration, tripSeconds, when } from './format';
+import { clock, duration, hasVin, tripSeconds, when } from './format';
 import { ParkedMap } from './Map';
 import { inPeriod, Period } from './period';
 import { Readings, Totals, Warnings } from './parts';
@@ -41,7 +41,7 @@ export function Home({ name, vin, data, live }: { name: string; vin: string; dat
       <div className="top">
         <div>
           <h1>{name}</h1>
-          {vin && <p className="dim">VIN: {vin}</p>}
+          <p className="dim">{hasVin(vin) ? `VIN: ${vin}` : 'ეს მანქანა VIN-ს არ გასცემს.'}</p>
         </div>
         {scan && (codesOf(scan).length > 0
           ? <a className="button danger" href="#/codes">შეცდომის კოდები: {codesOf(scan).length}</a>

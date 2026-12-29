@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { explainDtc } from '../../src/obd/dtc';
 import { api } from './api';
-import { clock, when } from './format';
+import { clock, hasVin, when } from './format';
 import { Confirm } from './parts';
 import { REASONS, type CarData, type CodeSpan, type Command, type Live, type Scan } from './types';
 
@@ -85,6 +85,8 @@ function Clear({ vin, scan, command, live, poke, reload }: { vin: string; scan: 
     );
   }
   const codes = clearable(scan);
+  // The app would refuse: it could not tell this car from another.
+  if (!hasVin(vin)) return codes.length > 0 && <p className="card dim">დისტანციურად ვერ წაიშლება, რადგან ეს მანქანა VIN-ს არ გასცემს. წაშლა აპიდან შეიძლება.</p>;
   return (
     <>
       {command && Date.now() - Date.parse(command.created) < 3600000 && <p className={command.status === 'done' ? 'card ok' : 'card'} role="status">{outcome(command)}</p>}

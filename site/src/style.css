@@ -36,8 +36,13 @@ a.trip[aria-current] { background: var(--hover); box-shadow: inset 0 0 0 2px var
 .now { display: grid; gap: 10px; }
 .now .value { font-size: 26px; }
 .now h2 { margin-top: 6px; }
-.chips .live { display: flex; align-items: center; }
-.chips .live[aria-pressed=true]::before { background: var(--on); }
+.cars { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.cars button { display: flex; align-items: center; gap: 10px; }
+.cars [aria-pressed=true] { background: var(--hover); border-color: var(--accent); color: var(--text); }
+.cars .live { color: var(--green); font-size: 12px; }
+.cars [aria-pressed=true] .live::before { background: var(--green); }
+.chips button.live { display: flex; align-items: center; }
+.chips button.live[aria-pressed=true]::before { background: var(--on); }
 .top, .pair, .column, .options { display: grid; align-content: start; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .pair:empty { display: none; }
 .trip-list, .split-page { display: grid; align-content: start; gap: 14px; grid-template-columns: minmax(0, 1fr); }

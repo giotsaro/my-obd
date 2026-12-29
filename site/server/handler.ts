@@ -1,9 +1,10 @@
 import { channelName, isAllowed, isKey, MIN_KEY, noCookie, sessionCookie } from './auth.js';
-import type { Point } from '../src/types.js';
+import type { Car, Point } from '../src/types.js';
 import { BadInput, time } from './check.js';
 import { answerCommand, cancelCommand, createCommand, isId, lastCommands, openCommands } from './commands.js';
 import { prepare, type Db } from './db.js';
 import { upload } from './upload.js';
+import { lookUpCar } from './vin.js';
 
 export type Env = { SITE_KEY?: string; SUPABASE_URL?: string; SUPABASE_PUBLISHABLE_KEY?: string };
 
@@ -56,12 +57,30 @@ async function readPaths(db: Db, vin: string, from: string) {
   );
 }
 
-/** The car used last comes first. */
-async function listCars(db: Db) {
+const REAL_VIN = /^[A-HJ-NPR-Z0-9]{17}$/;
+
+/** The car used last comes first. One without a name is looked up, once for each running copy of the server. */
+async function listCars(db: Db, lookUp: typeof lookUpCar, tried: Set<string>) {
   const { rows } = await db.query<{ vin: string; car: string | null }>(
     `SELECT vin, max(until) AS last, max(data) FILTER (WHERE kind = 'car') AS car FROM obd.records GROUP BY vin ORDER BY last DESC`,
   );
-  return rows.map((r) => ({ vin: r.vin, car: r.car ? JSON.parse(r.car) : null }));
+  return Promise.all(
+    rows.map(async (r) => {
+      let car: Car | null = r.car ? JSON.parse(r.car) : null;
+      if (!car && REAL_VIN.test(r.vin) && !tried.has(r.vin)) {
+        tried.add(r.vin);
+        try {
+          car = (await lookUp(r.vin)) ?? null;
+          // What the app has sent meanwhile stays.
+          if (car) await db.query("INSERT INTO obd.records (vin, kind, id, until, data) VALUES ($1, 'car', '', '', $2) ON CONFLICT DO NOTHING", [r.vin, JSON.stringify(car)]);
+        } catch (e) {
+          tried.delete(r.vin);
+          console.error((e as Error).message);
+        }
+      }
+      return { vin: r.vin, car };
+    }),
+  );
 }
 
 /** Items are stored as JSON and passed on as they are. */
@@ -79,7 +98,8 @@ async function readCar(db: Db, vin: string): Promise<string> {
   return `{"reading":${reading[0] ?? 'null'},"parked":${parked[0] ?? 'null'},"scans":[${scans}],"codes":[${codes}],"trips":[${trips}],"commands":${JSON.stringify(commands)}}`;
 }
 
-export function createHandler(env: Env, db: Db | undefined) {
+export function createHandler(env: Env, db: Db | undefined, lookUp = lookUpCar) {
+  const tried = new Set<string>();
   async function handle(r: Request): Promise<Response> {
     const key = (env.SITE_KEY ?? '').trim();
     // Printable ASCII only: the app sends the key in a header.
@@ -122,7 +142,7 @@ export function createHandler(env: Env, db: Db | undefined) {
         return json({});
       }
     }
-    if (route === 'GET cars') return json(await listCars(db));
+    if (route === 'GET cars') return json(await listCars(db, lookUp, tried));
     if (route === 'GET car') return reply(await readCar(db, vin));
     if (route === 'DELETE car') {
       await db.query('DELETE FROM obd.records WHERE vin = $1', [vin]);

@@ -7,11 +7,11 @@ import type { Live } from './types';
 const FRESH_MS = 12000;
 
 /**
- * What the car shows right now, straight from the phone. Nothing here is stored or trusted with more than being
+ * What the cars show right now, straight from the phone, by VIN. Nothing here is stored or trusted with more than being
  * shown: requests to the car go through the server, and the channel only tells the app to look there.
  */
-export function useLive(vin: string | undefined) {
-  const [live, setLive] = useState<Live>();
+export function useLive(signedIn: boolean) {
+  const [lives, setLives] = useState<Record<string, Live>>({});
   const channel = useRef<RealtimeChannel>(undefined);
   const [demoOn, setDemoOn] = useState(false);
 
@@ -23,23 +23,27 @@ export function useLive(vin: string | undefined) {
     let stop = () => {};
     import('./demo').then(({ drive, park }) => {
       if (ended) return;
-      setLive(drive());
-      timer = setInterval(() => setLive(drive()), 2000);
+      const next = () => {
+        const l = drive();
+        setLives({ [l.vin!]: l });
+      };
+      next();
+      timer = setInterval(next, 2000);
       stop = park;
     });
     return () => {
       ended = true;
       clearInterval(timer);
       stop();
-      setLive(undefined);
+      setLives({});
     };
   }, [demoOn]);
 
   useEffect(() => {
-    if (vin === undefined || DEMO) return;
+    if (!signedIn || DEMO) return;
     let client: RealtimeClient | undefined;
     let ended = false;
-    let timer: ReturnType<typeof setTimeout>;
+    const timers: Record<string, ReturnType<typeof setTimeout>> = {};
     api<{ url: string; key: string; channel: string }>('GET', 'realtime')
       .then((c) => {
         if (ended) return;
@@ -48,10 +52,11 @@ export function useLive(vin: string | undefined) {
           .channel(c.channel, { config: { broadcast: { self: false }, private: false } })
           .on('broadcast', { event: 'live' }, ({ payload }) => {
             const p = payload as Live | undefined;
-            if ((p?.vin ?? '') !== vin || typeof p?.values !== 'object') return;
-            setLive(p);
-            clearTimeout(timer);
-            timer = setTimeout(() => setLive(undefined), FRESH_MS);
+            const vin = p?.vin ?? '';
+            if (typeof p?.values !== 'object' || !/^([A-Z0-9]{11,17})?$/.test(vin)) return;
+            setLives((all) => ({ ...all, [vin]: p }));
+            clearTimeout(timers[vin]);
+            timers[vin] = setTimeout(() => setLives(({ [vin]: _, ...rest }) => rest), FRESH_MS);
           });
         channel.current.subscribe();
       })
@@ -59,13 +64,13 @@ export function useLive(vin: string | undefined) {
       .catch(() => {});
     return () => {
       ended = true;
-      clearTimeout(timer);
+      Object.values(timers).forEach(clearTimeout);
       channel.current = undefined;
       client?.disconnect();
-      setLive(undefined);
+      setLives({});
     };
-  }, [vin]);
+  }, [signedIn]);
 
   const poke = () => void channel.current?.send({ type: 'broadcast', event: 'commands', payload: {} });
-  return { live, poke, demoOn, setDemoOn };
+  return { lives, poke, demoOn, setDemoOn };
 }

@@ -1,5 +1,8 @@
 import type { Stop, Trip } from './types';
 
+/** The app gives a car that does not tell its VIN an id of its own, or none. */
+export const hasVin = (vin: string) => vin !== '' && !vin.startsWith('NOVIN');
+
 const two = (x: number) => String(x).padStart(2, '0');
 export const dayOf = (d: Date) => `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()}`;
 export const clock = (iso: string) => {

@@ -4,8 +4,12 @@ import type { Car, CarData, Command, Live, Point, Trip } from './types';
  * The example at /?demo. It takes the place of the server: everything is made up here in the browser, nothing is
  * sent or stored, and it works without a key or a database. To remove it, delete this file and what mentions DEMO.
  */
-const VIN = 'TEST0000000000000';
-const CAR: Car = { make: 'სატესტო', model: 'მანქანა' };
+const VIN = 'TEST0000000000001';
+const VIN_2 = 'TEST0000000000002';
+const CARS: { vin: string; car: Car }[] = [
+  { vin: VIN, car: { make: 'KIA', model: 'Niro', year: '2019' } },
+  { vin: VIN_2, car: { make: 'TOYOTA', model: 'Camry', year: '2018' } },
+];
 const MINUTE = 60000;
 const DAY = 1440 * MINUTE;
 /** How long the made-up phone takes to answer a request. */
@@ -94,6 +98,18 @@ export function park() {
   started = undefined;
 }
 
+// The second car: fewer drives, and no codes.
+const trips2 = [2, 4, 7, 12, 20].flatMap((d) => [makeTrip(d, 20, 2, 24, 0), makeTrip(d, 11, 1, 26, 5)]);
+const [, ...home2] = paths.get(trips2[0].id)!.at(-1)!;
+const data2: CarData = {
+  reading: { at: trips2[0].end, voltage: 12.6, values: { 12: 0, 13: 0, 5: 88, 47: 63, 70: 7 } },
+  parked: { at: trips2[0].end, lat: home2[0], lon: home2[1] },
+  scans: [{ at: trips2[0].id, stored: [], pending: [], checkEngine: false }],
+  codes: [],
+  trips: trips2,
+  commands: [],
+};
+
 function clear(c: Command) {
   if (c.status !== 'open') return;
   const at = iso(Date.now());
@@ -112,15 +128,16 @@ function clear(c: Command) {
 export function answer(method: string, path: string, body?: unknown): unknown {
   const [name, rest = ''] = path.split('?');
   const id = new URLSearchParams(rest).get('id') ?? '';
+  const of = new URLSearchParams(rest).get('vin') === VIN_2 ? data2 : data;
   // Copies, as from a server: the page must not see a later change by itself.
-  if (method === 'GET' && name === 'cars') return [{ vin: VIN, car: CAR }];
-  if (method === 'GET' && name === 'car') return structuredClone(data);
+  if (method === 'GET' && name === 'cars') return CARS;
+  if (method === 'GET' && name === 'car') return structuredClone(of);
   if (method === 'GET' && name === 'path') return paths.get(id) ?? [];
   if (method === 'GET' && name === 'paths') {
     const from = new URLSearchParams(rest).get('from') ?? '';
-    return Object.fromEntries(data.trips.filter((t) => t.id >= from).map((t) => [t.id, paths.get(t.id)!.map((p) => [p[1], p[2]])]));
+    return Object.fromEntries(of.trips.filter((t) => t.id >= from).map((t) => [t.id, paths.get(t.id)!.map((p) => [p[1], p[2]])]));
   }
-  if (method === 'DELETE' && name === 'trip') data.trips = data.trips.filter((t) => t.id !== id);
+  if (method === 'DELETE' && name === 'trip') of.trips = of.trips.filter((t) => t.id !== id);
   if (method === 'POST' && name === 'commands') {
     const t = Date.now();
     const c: Command = { id: String(t), type: 'clear', vin: VIN, codes: (body as { codes: string[] }).codes, created: iso(t), expires: iso(t + 5 * MINUTE), expiresInSeconds: 300, status: 'open' };

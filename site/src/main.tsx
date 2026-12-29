@@ -4,6 +4,7 @@ import { vehicleName } from '../../src/vehicle';
 import { api, DEMO, query, SignedOut } from './api';
 import { Codes } from './Codes';
 import { Home } from './Home';
+import { hasVin } from './format';
 import { useLive } from './live';
 import { MapPage } from './MapPage';
 import { Confirm } from './parts';
@@ -16,7 +17,13 @@ type Listed = { vin: string; car: Car | null };
 type State = { cars: Listed[]; vin?: string; data?: CarData };
 
 const DemoLink = () => <a className="button" href="/?demo">სატესტო მაგალითის ნახვა</a>;
-const nameOf = (c: Listed) => (c.car ? vehicleName(c.car) : 'ჩემი მანქანა');
+/** Two of the same model are told apart by the end of the VIN. */
+function nameOf(c: Listed, all: Listed[]): string {
+  const name = (x: Listed) => x.car && vehicleName(x.car);
+  const end = c.vin.slice(-6);
+  if (!c.car) return hasVin(c.vin) ? `მანქანა …${end}` : 'მანქანა VIN-ის გარეშე';
+  return all.some((x) => x !== c && name(x) === name(c)) ? `${name(c)} …${end}` : name(c)!;
+}
 
 function useRoute() {
   const read = () => location.hash.replace(/^#\//, '').split('/');
@@ -37,33 +44,58 @@ function App() {
   const [state, setState] = useState<State>();
   const [signedOut, setSignedOut] = useState(false);
   const [error, setError] = useState('');
-  const { live, poke, demoOn, setDemoOn } = useLive(state?.vin);
+  const { lives, poke, demoOn, setDemoOn } = useLive(!!state);
+  /** The car to show; undefined for the one used last. */
+  const wanted = useRef<string>(undefined);
+  /** Only the newest answer counts. */
+  const asked = useRef(0);
 
-  const load = useCallback(async (wanted?: string) => {
+  const reload = useCallback(async () => {
+    const mine = ++asked.current;
     try {
       const cars = await api<Listed[]>('GET', 'cars');
-      const vin = (cars.find((c) => c.vin === wanted) ?? cars[0])?.vin;
+      const vin = wanted.current ?? cars[0]?.vin;
       const data = vin === undefined ? undefined : await api<CarData>('GET', `car?${query({ vin })}`);
+      if (mine !== asked.current) return;
+      wanted.current = vin;
       setState({ cars, vin, data });
       setSignedOut(false);
       setError('');
     } catch (e) {
+      if (mine !== asked.current) return;
       if (e instanceof SignedOut) {
         setSignedOut(true);
         setState(undefined);
       } else setError((e as Error).message);
     }
   }, []);
+  const show = useCallback((vin: string | undefined) => {
+    wanted.current = vin;
+    return reload();
+  }, [reload]);
   const vin = state?.vin;
-  const reload = useCallback(() => load(vin), [load, vin]);
+  const live = vin === undefined ? undefined : lives[vin];
 
-  useEffect(() => void load(), [load]);
+  useEffect(() => void reload(), [reload]);
   // The drive that has just ended is uploaded about then.
-  const wasLive = useRef(false);
+  const sending = Object.keys(lives).sort().join();
+  const before = useRef(sending);
+  const picked = useRef(false);
   useEffect(() => {
-    if (wasLive.current && !live) void reload();
-    wasLive.current = !!live;
-  }, [live, reload]);
+    if (before.current === sending) return;
+    before.current = sending;
+    const [first] = Object.keys(lives);
+    // The car being driven is shown by itself, unless another was chosen here.
+    if (first !== undefined && !picked.current && wanted.current !== first && !(wanted.current! in lives)) void show(first);
+    else void reload();
+  }, [sending, lives, show, reload]);
+  // A car seen for the first time: its name comes with its first upload.
+  const nameless = !!state && Object.keys(lives).some((v) => !state.cars.some((c) => c.vin === v && (c.car || !hasVin(v))));
+  useEffect(() => {
+    if (!nameless) return;
+    const t = setInterval(reload, 15000);
+    return () => clearInterval(t);
+  }, [nameless, reload]);
   // A drive may have been uploaded while the page was in the background.
   useEffect(() => {
     const back = () => document.visibilityState === 'visible' && !signedOut && reload();
@@ -71,7 +103,7 @@ function App() {
     return () => document.removeEventListener('visibilitychange', back);
   }, [reload, signedOut]);
 
-  if (signedOut) return <Login done={() => load()} />;
+  if (signedOut) return <Login done={reload} />;
   const problem = error && (
     <>
       <p className="error" role="alert">{error}</p>
@@ -80,13 +112,15 @@ function App() {
   );
   if (!state) return <Shell>{problem || <p className="dim">იტვირთება…</p>}</Shell>;
 
-  const { cars, data } = state;
+  const { data } = state;
+  // A new car is seen here before its first upload.
+  const cars = [...state.cars, ...[...new Set([...Object.keys(lives), ...(vin === undefined ? [] : [vin])])].filter((v) => !state.cars.some((c) => c.vin === v)).map((v): Listed => ({ vin: v, car: null }))];
   const car = cars.find((c) => c.vin === vin);
   const signOut = async () => {
     if (DEMO) return void location.assign('/');
     try {
       await api('POST', 'logout');
-      await load();
+      await reload();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -97,12 +131,22 @@ function App() {
       <>
         <h1>პარამეტრები</h1>
         <div className="options">
-          {DEMO ? <p className="card">სატესტო მაგალითში შესაცვლელი არაფერია.</p> : <DemoLink />}
-          {car && !DEMO && (
-            <Confirm label="ამ მანქანის მონაცემების წაშლა…" yes="წაშლა" act={async () => { await api('DELETE', `car?${query({ vin: car.vin })}`); await load(); }}>
-              <p>საიტიდან წაიშლება ყველაფერი, რაც შენახულია: {nameOf(car)}. აღდგენა ვერ მოხერხდება.</p>
-            </Confirm>
-          )}
+          {cars.map((c) => (
+            <div key={c.vin} className="card">
+              <h2>{nameOf(c, cars)}</h2>
+              <p className="dim">{hasVin(c.vin) ? `VIN: ${c.vin}` : 'ეს მანქანა VIN-ს არ გასცემს.'}</p>
+              {!DEMO && (
+                <Confirm label="ამ მანქანის მონაცემების წაშლა…" yes="წაშლა" act={async () => { await api('DELETE', `car?${query({ vin: c.vin })}`); await show(c.vin === vin ? undefined : vin); }}>
+                  <p>საიტიდან წაიშლება ყველაფერი, რაც შენახულია: {nameOf(c, cars)}. აღდგენა ვერ მოხერხდება.</p>
+                </Confirm>
+              )}
+            </div>
+          ))}
+          <div className="card">
+            <h2>სხვა მანქანა</h2>
+            <p>არაფრის დამატება არ არის საჭირო. ადაპტერი შეაერთეთ სხვა მანქანაში და გახსენით აპი: მანქანა აქ თავისით გამოჩნდება, მარკით, მოდელითა და წლით.</p>
+            {!DEMO && <DemoLink />}
+          </div>
         </div>
       </>
     );
@@ -115,12 +159,12 @@ function App() {
       </>
     );
   } else if (page === 'trips' || page === 'trip') content = <Trips key={car.vin} vin={car.vin} trips={data.trips} id={page === 'trip' ? id : undefined} reload={reload} />;
-  else if (page === 'map') content = <MapPage vin={car.vin} data={data} />;
-  else if (page === 'codes') content = <Codes vin={car.vin} data={data} live={live} poke={poke} reload={reload} />;
-  else content = <Home key={String(demoOn)} name={nameOf(car)} vin={car.vin} data={data} live={live} />;
+  else if (page === 'map') content = <MapPage key={car.vin} vin={car.vin} data={data} />;
+  else if (page === 'codes') content = <Codes key={car.vin} vin={car.vin} data={data} live={live} poke={poke} reload={reload} />;
+  else content = <Home key={`${car.vin} ${demoOn}`} name={nameOf(car, cars)} vin={car.vin} data={data} live={live} />;
 
   return (
-    <Shell page={page === 'trip' ? 'trips' : page} title={car && nameOf(car)} signOut={signOut}>
+    <Shell page={page === 'trip' ? 'trips' : page} title={car && nameOf(car, cars)} signOut={signOut}>
       {DEMO && (
         <div className="demo">
           <p>სატესტო მაგალითი: ყველა მონაცემი გამოგონილია და არსად ინახება. <a href="/">დახურვა</a></p>
@@ -128,9 +172,21 @@ function App() {
         </div>
       )}
       {problem}
-      {cars.length > 1 && page !== 'trip' && (
-        <div className="chips" role="group" aria-label="მანქანა">
-          {cars.map((c) => <button key={c.vin} aria-pressed={c.vin === vin} onClick={() => load(c.vin)}>{nameOf(c)}</button>)}
+      {cars.length > 1 && page !== 'settings' && (
+        <div className="chips cars" role="group" aria-label="მანქანა">
+          {cars.map((c) => (
+            <button
+              key={c.vin}
+              aria-pressed={c.vin === vin}
+              onClick={() => {
+                picked.current = true;
+                if (page === 'trip') location.hash = '#/trips';
+                void show(c.vin);
+              }}
+            >
+              {nameOf(c, cars)}{c.vin in lives && <span className="live">აგზავნის</span>}
+            </button>
+          ))}
         </div>
       )}
       {content}

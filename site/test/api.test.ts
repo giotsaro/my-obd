@@ -7,7 +7,13 @@ import { createHandler } from '../server/handler.js';
 const KEY = 'test-key-0123456789';
 const VIN = 'KNDCB3LC8K5000000';
 const db = new PGlite();
-const handler = createHandler({ SITE_KEY: KEY }, db as unknown as Db);
+const lookedUp: string[] = [];
+let network = true;
+const handler = createHandler({ SITE_KEY: KEY }, db as unknown as Db, async (vin) => {
+  lookedUp.push(vin);
+  if (!network) throw new Error('no network');
+  return vin.startsWith('3FA') ? { make: 'FORD', model: 'Fusion', year: '2016' } : undefined;
+});
 
 async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = { Authorization: `Bearer ${KEY}` }) {
   const r = await handler(
@@ -134,6 +140,32 @@ test('an old request is not handed out, but a late answer is kept', async () => 
   assert.equal((await car()).commands[0].status, 'expired');
   await call('POST', `commands/${c.id}`, { status: 'done', at: '2026-12-29T10:00:00.000Z', after: scan('2026-12-29T10:00:00.000Z') });
   assert.equal((await car()).commands[0].status, 'done');
+});
+
+test('another car starts by itself, gets its name from the VIN, and stays apart', async () => {
+  const other = '3FA6P0H70GR000000';
+  const before = await car();
+  const names = async () => Object.fromEntries((await call('GET', 'cars')).body.map((c: { vin: string; car: object | null }) => [c.vin, c.car]));
+  // The same moment as a trip of the first car.
+  await upload({ trips: [trip({ vin: other, km: 5 }), trip({ vin: '', km: 6 }), trip({ vin: 'NOVIN7K2M9QXA', km: 7 })] });
+  assert.deepEqual([(await car(other)).trips[0].km, (await car('')).trips[0].km, (await car('NOVIN7K2M9QXA')).trips[0].km], [5, 6, 7]);
+  assert.deepEqual(await car(), before);
+
+  network = false;
+  assert.equal((await names())[other], null);
+  network = true;
+  assert.deepEqual((await names())[other], { make: 'FORD', model: 'Fusion', year: '2016' });
+  await names();
+  assert.equal(lookedUp.filter((v) => v === other).length, 2);
+  assert.ok(!lookedUp.includes('') && !lookedUp.includes('NOVIN7K2M9QXA'));
+  // The app's own name wins.
+  await upload({ cars: [{ vin: other, make: 'FORD', model: 'Fusion SE' }] });
+  assert.equal((await names())[other].model, 'Fusion SE');
+
+  await call('POST', 'commands', { vin: other, codes: ['P0301'] });
+  assert.equal((await car()).commands.filter((c: { status: string }) => c.status === 'open').length, 0);
+  for (const v of [other, '', 'NOVIN7K2M9QXA']) await call('DELETE', `car?vin=${v}`);
+  assert.deepEqual(await car(), before);
 });
 
 test('deleting', async () => {
