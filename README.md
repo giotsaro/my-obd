@@ -26,6 +26,7 @@ Expo Go არ გამოდგება: აპი TCP-ის native მო�
 
 ## კოდი
 
+- `src/app/`: გვერდები (მთავარი, კოდები, დაკავშირება), `src/components/`: მათი ნაწილები
 - `src/obd/elm327.ts`: ადაპტერთან საუბარი, ერთდროულად ერთი ბრძანება
 - `src/obd/protocol.ts`: პასუხების გარჩევა
 - `src/obd/transport.ts`: კავშირის ინტერფეისი (Bluetooth LE აქ დაემატება), `tcp.ts`: Wi-Fi

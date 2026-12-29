@@ -4,31 +4,38 @@ appId: com.myobd.app
 - launchApp:
     clearState: true
 - extendedWaitUntil:
-    visible: "დაკავშირება"
+    visible: "ადაპტერთან დაკავშირება"
     timeout: 60000
+- tapOn: "ადაპტერთან დაკავშირება"
 - tapOn: "192.168.0.10"
 - eraseText: 20
 - inputText: "127.0.0.1"
-- tapOn: "ჩემი OBD"
-- tapOn: "დაკავშირება"
+# Tapping plain text closes the keyboard.
+- tapOn: "1\\. .*"
+- tapOn: "ადაპტერთან დაკავშირება"
+# A successful connection opens the main page by itself.
 - extendedWaitUntil:
     visible: "დაკავშირებულია"
     timeout: 40000
-- scrollUntilVisible:
-    element: "კოდების წაკითხვა"
+- takeScreenshot: shots/home
+- tapOn: "კოდები"
 - tapOn: "კოდების წაკითხვა"
 - scrollUntilVisible:
     element: "P0420"
+- takeScreenshot: shots/codes
 # The car, its model and its codes must survive the end of the connection.
-- scrollUntilVisible:
-    element: "გათიშვა"
-    direction: UP
+- tapOn: "დაკავშირება"
 - tapOn: "გათიშვა"
-- scrollUntilVisible:
-    element: "KIA Niro 2019"
+- takeScreenshot: shots/connect
+- tapOn: "მთავარი"
+- extendedWaitUntil:
+    visible: "KIA Niro 2019"
+    timeout: 30000
 - stopApp
 - launchApp
-- scrollUntilVisible:
-    element: "KIA Niro 2019"
+- extendedWaitUntil:
+    visible: "KIA Niro 2019"
+    timeout: 30000
+- tapOn: "კოდები"
 - scrollUntilVisible:
     element: "P0420"

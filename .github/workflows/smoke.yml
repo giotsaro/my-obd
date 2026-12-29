@@ -2,7 +2,7 @@
 name: iOS smoke test
 on: workflow_dispatch
 permissions:
-  contents: read
+  contents: write # for the screenshots branch
 jobs:
   smoke:
     runs-on: macos-latest
@@ -36,6 +36,13 @@ jobs:
             tail -c 3000 maestro.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=maestro::/'
             exit 1
           }
+      - name: Publish the screenshots to their own branch
+        if: always()
+        run: |
+          xcrun simctl io booted screenshot last.png || true
+          mkdir out && find . -path ./node_modules -prune -o -path ./ios -prune -o \( -path '*shots/*.png' -o -name last.png \) -print | while read -r f; do sips -Z 1400 "$f" --out "out/$(basename "$f")"; done
+          cd out && git init -q -b screenshots && git add . && git -c user.name=ci -c user.email=ci@localhost commit -qm "Smoke test screenshots"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screenshots
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: smoke-debug, path: debug, if-no-files-found: ignore }

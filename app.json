@@ -25,8 +25,13 @@
       "package": "com.myobd.app"
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "output": "single"
     },
-    "backgroundColor": "#0E1116"
+    "backgroundColor": "#0E1116",
+    "scheme": "myobd",
+    "plugins": [
+      "expo-router"
+    ]
   }
 }

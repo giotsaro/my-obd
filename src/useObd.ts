@@ -100,12 +100,13 @@ export function useObd() {
     if (!elm.current) save();
   };
 
-  const connect = async (useDemo: boolean) => {
+  /** Resolves to true once the car answers. */
+  const connect = async (useDemo: boolean): Promise<boolean> => {
     const host = settings.host.trim();
     const port = Number(settings.port);
     if (!useDemo && (!host || !Number.isInteger(port) || port < 1 || port > 65535)) {
       setError('შეამოწმეთ IP მისამართი და პორტი.');
-      return;
+      return false;
     }
     setError(undefined);
     setScan(undefined);
@@ -126,15 +127,20 @@ export function useObd() {
     };
     try {
       await e.connect();
-      if (elm.current !== e) return e.close();
+      if (elm.current !== e) {
+        e.close();
+        return false;
+      }
       setCar({ vin: e.vin, adapter: e.adapter, pids: e.pids });
       setStatus('connected');
       poll(e, useDemo);
+      return true;
     } catch (err) {
-      if (elm.current !== e) return;
+      if (elm.current !== e) return false;
       elm.current = undefined;
       setStatus('idle');
       setError(explain(err));
+      return false;
     }
   };
 
