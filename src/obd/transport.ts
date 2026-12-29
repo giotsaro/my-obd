@@ -1,4 +1,4 @@
-/** Byte pipe to an adapter. Wi-Fi is the only real one today; a Bluetooth LE one can implement the same interface. */
+/** Text pipe to an adapter, over Wi-Fi (tcp.ts) or Bluetooth LE (gatt.ts). */
 export interface Transport {
   open(): Promise<void>;
   write(text: string): void;

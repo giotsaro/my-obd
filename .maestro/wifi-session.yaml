@@ -59,3 +59,11 @@ appId: com.myobd.app
 - tapOn: "კოდები"
 - scrollUntilVisible:
     element: "P0420"
+# A simulator has no Bluetooth, so this only shows that the native module loads and answers.
+- tapOn: "დაკავშირება"
+- tapOn: "Bluetooth"
+- tapOn: "ადაპტერის ძებნა"
+- extendedWaitUntil:
+    visible: "ამ მოწყობილობას Bluetooth არ აქვს."
+    timeout: 20000
+- takeScreenshot: shots/bluetooth

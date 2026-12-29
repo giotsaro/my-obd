@@ -11,7 +11,8 @@
       "bundleIdentifier": "com.myobd.app",
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "აპი ადგილობრივი ქსელით უკავშირდება მანქანაში შეერთებულ Wi-Fi OBD ადაპტერს.",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSBluetoothAlwaysUsageDescription": "აპი Bluetooth-ით უკავშირდება მანქანაში შეერთებულ OBD ადაპტერს."
       }
     },
     "android": {

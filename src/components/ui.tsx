@@ -18,10 +18,11 @@ export function Page({ title, children }: { title: string; children: ReactNode }
   );
 }
 
-export function Button(p: { label: string; onPress: () => void; primary?: boolean; danger?: boolean; disabled?: boolean }) {
+export function Button(p: { label: string; onPress: () => void; primary?: boolean; danger?: boolean; disabled?: boolean; selected?: boolean }) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled: p.disabled, selected: p.selected }}
       disabled={p.disabled}
       onPress={p.onPress}
       style={({ pressed }) => [s.button, p.primary && s.primary, p.danger && s.danger, (pressed || p.disabled) && s.faded]}
@@ -41,6 +42,8 @@ export const s = StyleSheet.create({
   ok: { color: C.green, fontSize: 15, fontWeight: '600' },
   error: { color: C.text, backgroundColor: '#4A1F1D', borderRadius: 12, padding: 14, fontSize: 15, lineHeight: 21 },
   card: { backgroundColor: C.card, borderRadius: 14, padding: 16, gap: 10 },
+  report: { color: C.dim, fontSize: 12, lineHeight: 17, fontFamily: 'Menlo' },
+  half: { flex: 1 },
   group: { gap: 8 },
   row: { flexDirection: 'row', gap: 10 },
   host: { flex: 2, gap: 4 },

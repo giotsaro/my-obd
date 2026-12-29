@@ -5,15 +5,20 @@ import type { FuelUse } from './obd/fuel';
 import { SPEED_PID, type Pid } from './obd/pids';
 import { ObdError } from './obd/protocol';
 import { createDemoTransport } from './obd/simulator';
+import { createBleLink, stopBleScan } from './obd/ble';
+import { createBleTransport, NotElmError } from './obd/gatt';
 import { createTcpTransport } from './obd/tcp';
 
-export type Settings = { host: string; port: string };
+type Ble = { id: string; name?: string };
+/** `ble` is the Bluetooth adapter used last. */
+export type Settings = { link: 'wifi' | 'ble'; host: string; port: string; ble?: Ble };
+export type Target = 'demo' | 'wifi' | Ble;
 export type SavedScan = ScanResult & { at: string; vin?: string };
 /** What was read from the last real car, kept for after the link is gone. */
 export type SavedCar = { at: string; vin?: string; adapter: string; voltage?: number; values: Record<number, number>; fuel?: FuelUse };
 type Status = 'idle' | 'connecting' | 'connected';
 
-const DEFAULTS: Settings = { host: '192.168.0.10', port: '35000' };
+const DEFAULTS: Settings = { link: 'wifi', host: '192.168.0.10', port: '35000' };
 const SETTINGS_KEY = 'settings';
 const SCANS_KEY = 'scans';
 const CAR_KEY = 'lastCar';
@@ -22,7 +27,7 @@ const MAX_SCANS = 50;
 const POLL_PAUSE_MS = 150;
 const SPEED_PAUSE_MS = 50;
 
-function explain(e: unknown): string {
+export function explain(e: unknown, bluetooth: boolean): string {
   switch (e instanceof ObdError ? e.code : undefined) {
     case 'UNABLE_TO_CONNECT':
     case 'NO_DATA':
@@ -30,10 +35,21 @@ function explain(e: unknown): string {
     case 'REJECTED':
       return 'მანქანამ წაშლაზე უარი თქვა. დატოვეთ ანთება ჩართული, ძრავი გამორთეთ და სცადეთ თავიდან.';
     case 'DISCONNECTED':
-      return 'კავშირი გაწყდა. შეამოწმეთ, ტელეფონი ისევ ადაპტერის Wi-Fi-ზეა თუ არა.';
+      return bluetooth
+        ? 'კავშირი გაწყდა. შეამოწმეთ, რომ ტელეფონი ადაპტერთან ახლოსაა და ანთება ჩართულია.'
+        : 'კავშირი გაწყდა. შეამოწმეთ, ტელეფონი ისევ ადაპტერის Wi-Fi-ზეა თუ არა.';
     case 'TIMEOUT':
       return 'ადაპტერმა დროულად არ უპასუხა. სცადეთ თავიდან.';
+    case 'NOT_ELM':
+      return 'ადაპტერთან Bluetooth კავშირი დამყარდა, მაგრამ ის ELM327-ის ენაზე არ პასუხობს, ამიტომ აპი მას ჯერ ვერ იყენებს. ანგარიში „დაკავშირების“ გვერდზეა.';
+    case 'BLUETOOTH_OFF':
+      return 'Bluetooth გამორთულია. ჩართეთ და სცადეთ თავიდან.';
+    case 'BLUETOOTH_DENIED':
+      return 'აპს Bluetooth-ზე წვდომა არ აქვს. ჩართეთ: პარამეტრები → კონფიდენციალურობა → Bluetooth.';
+    case 'BLUETOOTH_MISSING':
+      return 'ამ მოწყობილობას Bluetooth არ აქვს.';
     case undefined:
+      if (bluetooth) return 'ადაპტერთან დაკავშირება ვერ მოხერხდა. დახურეთ სხვა აპი, რომელიც მას იყენებს, მიუახლოვდით და თავიდან მოძებნეთ.';
       return 'ადაპტერთან დაკავშირება ვერ მოხერხდა. შეამოწმეთ, რომ ტელეფონი ადაპტერის Wi-Fi-ზეა, IP და პორტი სწორია და აპს ადგილობრივ ქსელზე წვდომა აქვს (პარამეტრები → კონფიდენციალურობა → ადგილობრივი ქსელი).';
     default:
       return 'მანქანასთან კავშირის შეცდომა. სცადეთ თავიდან.';
@@ -45,6 +61,7 @@ export function useObd() {
   const [status, setStatus] = useState<Status>('idle');
   const [demo, setDemo] = useState(false);
   const [error, setError] = useState<string>();
+  const [report, setReport] = useState<string>();
   const [car, setCar] = useState<{ vin?: string; adapter: string; pids: Pid[]; hasFuel: boolean }>();
   const [values, setValues] = useState<Record<number, number | undefined>>({});
   const [fuel, setFuel] = useState<FuelUse>();
@@ -57,7 +74,7 @@ export function useObd() {
   const speedOnly = useRef(false);
 
   useEffect(() => {
-    AsyncStorage.getItem(SETTINGS_KEY).then((s) => s && setSettings(JSON.parse(s)));
+    AsyncStorage.getItem(SETTINGS_KEY).then((s) => s && setSettings({ ...DEFAULTS, ...JSON.parse(s) }));
     AsyncStorage.getItem(SCANS_KEY).then((s) => s && setScans(JSON.parse(s)));
     AsyncStorage.getItem(CAR_KEY).then((s) => s && setLastCar(JSON.parse(s)));
     return () => elm.current?.close();
@@ -124,14 +141,17 @@ export function useObd() {
   };
 
   /** Resolves to true once the car answers. */
-  const connect = async (useDemo: boolean): Promise<boolean> => {
+  const connect = async (target: Target): Promise<boolean> => {
+    const useDemo = target === 'demo';
+    const bluetooth = typeof target === 'object';
     const host = settings.host.trim();
     const port = Number(settings.port);
-    if (!useDemo && (!host || !Number.isInteger(port) || port < 1 || port > 65535)) {
+    if (target === 'wifi' && (!host || !Number.isInteger(port) || port < 1 || port > 65535)) {
       setError('შეამოწმეთ IP მისამართი და პორტი.');
       return false;
     }
     setError(undefined);
+    setReport(undefined);
     setScan(undefined);
     setValues({});
     setFuel(undefined);
@@ -139,15 +159,22 @@ export function useObd() {
     setCar(undefined);
     setDemo(useDemo);
     setStatus('connecting');
-    if (!useDemo) AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    if (!useDemo) {
+      const next: Settings = bluetooth ? { ...settings, link: 'ble', ble: { id: target.id, name: target.name } } : { ...settings, link: 'wifi' };
+      setSettings(next);
+      AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+    }
+    if (bluetooth) stopBleScan();
 
-    const e = new Elm327(useDemo ? createDemoTransport() : createTcpTransport(host, port));
+    const e = new Elm327(
+      useDemo ? createDemoTransport() : bluetooth ? createBleTransport(createBleLink(target)) : createTcpTransport(host, port),
+    );
     elm.current = e;
     e.onDisconnect = () => {
       if (elm.current !== e) return;
       elm.current = undefined;
       setStatus('idle');
-      setError(explain(new ObdError('DISCONNECTED')));
+      setError(explain(new ObdError('DISCONNECTED'), bluetooth));
     };
     try {
       await e.connect();
@@ -163,7 +190,8 @@ export function useObd() {
       if (elm.current !== e) return false;
       elm.current = undefined;
       setStatus('idle');
-      setError(explain(err));
+      setError(explain(err, bluetooth));
+      if (err instanceof NotElmError) setReport(err.report);
       return false;
     }
   };
@@ -186,11 +214,11 @@ export function useObd() {
       if (kind === 'clear') await e.clearDtcs();
       await runScan(e);
     } catch (err) {
-      if (elm.current === e) setError(explain(err));
+      if (elm.current === e) setError(explain(err, settings.link === 'ble'));
     } finally {
       setBusy(undefined);
     }
   };
 
-  return { settings, setSettings, status, demo, error, car, values, fuel, voltage, scan, scans, lastCar, busy, connect, disconnect, act, setSpeedOnly };
+  return { settings, setSettings, status, demo, error, report, car, values, fuel, voltage, scan, scans, lastCar, busy, connect, disconnect, act, setSpeedOnly };
 }

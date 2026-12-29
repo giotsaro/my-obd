@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { explainDtc } from '../src/obd/dtc';
 import { Elm327 } from '../src/obd/elm327';
 import { chooseFuelSource, fuelUse, litresPerHourFromAir } from '../src/obd/fuel';
+import { createBleTransport, looksLikeAdapter, NotElmError } from '../src/obd/gatt';
+import { CLONE_GATT, createSimulatedLink, RN4020_GATT } from '../src/obd/gatt-simulator';
 import { decodeDtc, parseDtcs, parseMessages, parseProtocol, parseVin, throwIfError } from '../src/obd/protocol';
 import { ElmSimulator } from '../src/obd/simulator';
 import type { Transport } from '../src/obd/transport';
@@ -171,4 +173,60 @@ test('works fuel use out from what the car offers', () => {
   assert.equal(chooseFuelSource(new Set([0x10, 0x5e]), 4), 'rate');
   assert.equal(chooseFuelSource(new Set([0x10]), 4), undefined, 'no air flow estimate for a diesel');
   assert.equal(chooseFuelSource(new Set([0x0d]), 1), undefined);
+});
+
+for (const [name, gatt] of [['a common clone', CLONE_GATT], ['an RN4020 module', RN4020_GATT]] as const) {
+  test(`reads a car over Bluetooth through ${name}`, async () => {
+    const sim = new ElmSimulator('KNDCB3LC8K5000000');
+    const elm = new Elm327(createBleTransport(createSimulatedLink('OBDII', [...gatt], (x) => sim.reply(x.trim()))));
+    await elm.connect();
+    assert.equal(elm.vin, 'KNDCB3LC8K5000000');
+    assert.deepEqual((await elm.scan()).stored, ['P0420', 'P0171']);
+    elm.close();
+  });
+}
+
+test('a Bluetooth adapter that sleeps through the first command still connects', async () => {
+  const sim = new ElmSimulator();
+  let asked = 0;
+  const elm = new Elm327(createBleTransport(createSimulatedLink('OBDII', CLONE_GATT, (x) => (asked++ ? sim.reply(x.trim()) : undefined))));
+  await elm.connect();
+  elm.close();
+});
+
+test('a Bluetooth adapter with its own language gives a report', async () => {
+  const elm = new Elm327(createBleTransport(createSimulatedLink('SAVY', RN4020_GATT, () => '\x01OK')));
+  const e = await elm.connect().then(() => assert.fail('connected'), (x) => x);
+  assert.ok(e instanceof NotElmError);
+  assert.match(e.report, /Name: SAVY\nManufacturer: SAVY\n/);
+  assert.match(e.report, /000301 \[Write, WriteWithoutResponse, Notify, Indicate\]/);
+  assert.match(e.report, /got 01 4F 4B 01 4F 4B  "\.OK\.OK"/);
+});
+
+test('a device without a known serial port is told apart, and is sent nothing', async () => {
+  let sent = 0;
+  const link = createSimulatedLink('Lamp', [{ service: 'fe59', uuid: '8ec9', properties: ['Write', 'Indicate'] }], () => String(sent++));
+  await assert.rejects(new Elm327(createBleTransport(link)).connect(), /NOT_ELM/);
+  assert.equal(sent, 0);
+});
+
+test('a Bluetooth link that drops while connecting or later is noticed', async () => {
+  const silent = createSimulatedLink('OBDII', CLONE_GATT, () => undefined);
+  const connecting = new Elm327(createBleTransport(silent)).connect();
+  setTimeout(() => silent.onClose(), 20);
+  await assert.rejects(connecting, /DISCONNECTED/);
+
+  const sim = new ElmSimulator();
+  const link = createSimulatedLink('OBDII', CLONE_GATT, (x) => sim.reply(x.trim()));
+  const elm = new Elm327(createBleTransport(link));
+  await elm.connect();
+  const dropped = new Promise<void>((r) => (elm.onDisconnect = () => r()));
+  link.onClose();
+  await dropped;
+});
+
+test('spots adapters in the search list', () => {
+  assert.ok(looksLikeAdapter('IOS-Vlink'));
+  assert.ok(looksLikeAdapter(undefined, ['FFF0']));
+  assert.ok(!looksLikeAdapter('TV', ['180f']));
 });

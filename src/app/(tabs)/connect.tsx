@@ -1,14 +1,19 @@
 import { useRouter } from 'expo-router';
 import { ActivityIndicator, Text, TextInput, View } from 'react-native';
+import { AdapterReport, Bluetooth } from '../../components/bluetooth';
 import { Internet } from '../../components/internet';
 import { Button, C, Page, s } from '../../components/ui';
 import { useObdContext } from '../../ObdContext';
+import type { Target } from '../../useObd';
 
 export default function Connect() {
+  const { settings, report } = useObdContext();
   return (
     <Page title="დაკავშირება">
+      {report && <AdapterReport report={report} />}
       <Adapter />
-      <Internet />
+      {/* Bluetooth leaves the phone's internet alone. */}
+      {settings.link === 'wifi' && <Internet />}
     </Page>
   );
 }
@@ -17,8 +22,8 @@ function Adapter() {
   const obd = useObdContext();
   const router = useRouter();
   const { settings, setSettings } = obd;
-  const start = async (demo: boolean) => {
-    if (await obd.connect(demo)) router.navigate('/');
+  const start = async (target: Target) => {
+    if (await obd.connect(target)) router.navigate('/');
   };
 
   if (obd.status === 'connected') {
@@ -34,13 +39,31 @@ function Adapter() {
     return (
       <View style={s.card}>
         <ActivityIndicator color={C.accent} />
-        <Text style={s.dim}>უკავშირდება… პირველ ჯერზე შეიძლება ნახევარი წუთი დასჭირდეს.</Text>
+        <Text style={s.dim}>უკავშირდება… პირველ ჯერზე შეიძლება ნახევარი წუთი დასჭირდეს.{settings.link === 'ble' && ' თუ iPhone დაწყვილებას შემოგთავაზებთ, დაეთანხმეთ.'}</Text>
         <Button label="გაუქმება" onPress={obd.disconnect} />
       </View>
     );
   }
   return (
     <View style={s.card}>
+      <View style={s.row}>
+        <View style={s.half}>
+          <Button label="Wi-Fi" primary={settings.link === 'wifi'} selected={settings.link === 'wifi'} onPress={() => setSettings({ ...settings, link: 'wifi' })} />
+        </View>
+        <View style={s.half}>
+          <Button label="Bluetooth" primary={settings.link === 'ble'} selected={settings.link === 'ble'} onPress={() => setSettings({ ...settings, link: 'ble' })} />
+        </View>
+      </View>
+      {settings.link === 'ble' ? <Bluetooth onPick={start} /> : <Wifi onConnect={() => start('wifi')} />}
+      <Button label="დემო, მანქანის გარეშე" onPress={() => start('demo')} />
+    </View>
+  );
+}
+
+function Wifi({ onConnect }: { onConnect: () => void }) {
+  const { settings, setSettings } = useObdContext();
+  return (
+    <>
       <Text style={s.text}>1. შეაერთეთ ადაპტერი და ჩართეთ ანთება.</Text>
       <Text style={s.text}>2. iPhone-ის პარამეტრებში აირჩიეთ ადაპტერის Wi-Fi.</Text>
       <Text style={s.text}>3. დაბრუნდით აქ და დააჭირეთ ღილაკს.</Text>
@@ -54,8 +77,7 @@ function Adapter() {
           <TextInput style={s.input} value={settings.port} onChangeText={(port) => setSettings({ ...settings, port })} accessibilityLabel="პორტი" keyboardType="number-pad" />
         </View>
       </View>
-      <Button primary label="ადაპტერთან დაკავშირება" onPress={() => start(false)} />
-      <Button label="დემო, მანქანის გარეშე" onPress={() => start(true)} />
-    </View>
+      <Button primary label="ადაპტერთან დაკავშირება" onPress={onConnect} />
+    </>
   );
 }

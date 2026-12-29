@@ -8,7 +8,11 @@ export type ObdErrorCode =
   | 'REJECTED'
   | 'BAD_REPLY'
   | 'TIMEOUT'
-  | 'DISCONNECTED';
+  | 'DISCONNECTED'
+  | 'NOT_ELM'
+  | 'BLUETOOTH_OFF'
+  | 'BLUETOOTH_DENIED'
+  | 'BLUETOOTH_MISSING';
 
 export class ObdError extends Error {
   constructor(public code: ObdErrorCode, detail = '') {
