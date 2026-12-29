@@ -1,6 +1,6 @@
 import { RealtimeClient, type RealtimeChannel } from '@supabase/realtime-js';
 import { useEffect, useRef, useState } from 'react';
-import { api } from './api';
+import { api, DEMO } from './api';
 import type { Live } from './types';
 
 /** The app sends about every two seconds; after this long without news the car is no longer live. */
@@ -15,7 +15,7 @@ export function useLive(vin: string | undefined) {
   const channel = useRef<RealtimeChannel>(undefined);
 
   useEffect(() => {
-    if (vin === undefined) return;
+    if (vin === undefined || DEMO) return;
     let client: RealtimeClient | undefined;
     let ended = false;
     let timer: ReturnType<typeof setTimeout>;

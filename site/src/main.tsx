@@ -1,7 +1,7 @@
 import { StrictMode, useCallback, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vehicleName } from '../../src/vehicle';
-import { api, query, SignedOut } from './api';
+import { api, DEMO, query, SignedOut } from './api';
 import { Codes } from './Codes';
 import { Home } from './Home';
 import { useLive } from './live';
@@ -14,6 +14,7 @@ type Listed = { vin: string; car: Car | null };
 type State = { cars: Listed[]; vin?: string; data?: CarData };
 
 const TABS = [['', 'მთავარი'], ['trips', 'მგზავრობები'], ['codes', 'კოდები'], ['settings', 'პარამეტრები']];
+const DemoLink = () => <a className="button" href="/?demo">სატესტო მაგალითის ნახვა</a>;
 const nameOf = (c: Listed) => (c.car ? vehicleName(c.car) : 'ჩემი მანქანა');
 
 function useRoute() {
@@ -83,8 +84,9 @@ function App() {
     content = (
       <>
         <h1>პარამეტრები</h1>
-        <button onClick={() => signOut().catch((e: Error) => setError(e.message))}>გასვლა</button>
-        {car && (
+        {!DEMO && <DemoLink />}
+        {!DEMO && <button onClick={() => signOut().catch((e: Error) => setError(e.message))}>გასვლა</button>}
+        {car && !DEMO && (
           <Confirm label="ამ მანქანის მონაცემების წაშლა…" yes="წაშლა" act={async () => { await api('DELETE', `car?${query({ vin: car.vin })}`); await load(); }}>
             <p>საიტიდან წაიშლება ყველაფერი, რაც შენახულია: {nameOf(car)}. აღდგენა ვერ მოხერხდება.</p>
           </Confirm>
@@ -96,6 +98,7 @@ function App() {
       <>
         <h1>ჩემი OBD</h1>
         <p className="card">მონაცემები ჯერ არ არის. აპში ჩაწერეთ ამ საიტის მისამართი და გასაღები. პირველი ატვირთვის შემდეგ მანქანა აქ გამოჩნდება.</p>
+        <DemoLink />
       </>
     );
   } else if (page === 'trips') content = <Trips trips={data.trips} />;
@@ -106,6 +109,7 @@ function App() {
   return (
     <>
       <main>
+        {DEMO && <p className="demo">სატესტო მაგალითი: ყველა მონაცემი გამოგონილია და არსად ინახება. <a href="/">დახურვა</a></p>}
         {problem}
         {cars.length > 1 && page !== 'trip' && (
           <div className="chips" role="group" aria-label="მანქანა">
@@ -145,6 +149,7 @@ function Login({ done }: { done: () => void }) {
         <button className="primary" disabled={busy}>შესვლა</button>
         {error && <p className="error" role="alert">{error}</p>}
       </form>
+      <DemoLink />
     </main>
   );
 }

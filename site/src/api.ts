@@ -1,6 +1,10 @@
 export class SignedOut extends Error {}
 
+/** The example with made-up data; see demo.ts. */
+export const DEMO = new URLSearchParams(location.search).has('demo');
+
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+  if (DEMO) return (await import('./demo')).answer(method, path, body) as T;
   let r: Response;
   try {
     r = await fetch(`/api/${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
