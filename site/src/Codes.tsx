@@ -120,44 +120,50 @@ export function Codes({ vin, data, live, poke, reload }: { vin: string; data: Ca
     <>
       <h1>შეცდომის კოდები</h1>
       {!last && <p className="card">შემოწმება ჯერ არ არის.</p>}
-      {last && (
-        <>
-          <div className="card">
-            <ScanView scan={last} spans={data.codes} />
-            {codesOf(last).length > 0 && <p className="dim">მიზეზები სავარაუდოა. ნაწილის შეცვლამდე შემოწმებაა საჭირო.</p>}
-          </div>
-          <Clear vin={vin} scan={last} command={data.commands[0]} live={live} poke={poke} reload={reload} />
-        </>
-      )}
-      {gone.length > 0 && (
-        <div className="card">
-          <h2>ადრინდელი კოდები</h2>
-          {gone.map((c) => (
-            <div key={c.firstSeen + c.code} className="code old">
-              <b>{c.code}</b>
-              <p>{explainDtc(c.code).title}</p>
-              <p className="dim">{cameOn(c)}. აღარ ჩანს: {when(c.goneAt!)}.</p>
+      <div className="pair">
+        {last && (
+          <div className="column">
+            <div className="card">
+              <ScanView scan={last} spans={data.codes} />
+              {codesOf(last).length > 0 && <p className="dim">მიზეზები სავარაუდოა. ნაწილის შეცვლამდე შემოწმებაა საჭირო.</p>}
             </div>
-          ))}
-        </div>
-      )}
-      {closed.length > 0 && (
-        <details className="card">
-          <summary>წაშლის მოთხოვნები: {closed.length}</summary>
-          {closed.map((c) => <p key={c.id}><span className="dim">{when(c.created)} · {c.codes.join(', ')}</span><br />{outcome(c)}</p>)}
-        </details>
-      )}
-      {older.length > 0 && (
-        <div className="card">
-          <h2>წინა შემოწმებები</h2>
-          {older.map((s) => (
-            <details key={s.at}>
-              <summary>{when(s.at)} · კოდები: {codesOf(s).length}</summary>
-              <ScanView scan={s} spans={data.codes} />
-            </details>
-          ))}
-        </div>
-      )}
+            <Clear vin={vin} scan={last} command={data.commands[0]} live={live} poke={poke} reload={reload} />
+          </div>
+        )}
+        {(gone.length > 0 || closed.length > 0 || older.length > 0) && (
+          <div className="column">
+            {gone.length > 0 && (
+              <div className="card">
+                <h2>ადრინდელი კოდები</h2>
+                {gone.map((c) => (
+                  <div key={c.firstSeen + c.code} className="code old">
+                    <b>{c.code}</b>
+                    <p>{explainDtc(c.code).title}</p>
+                    <p className="dim">{cameOn(c)}. აღარ ჩანს: {when(c.goneAt!)}.</p>
+                  </div>
+                ))}
+              </div>
+            )}
+            {closed.length > 0 && (
+              <details className="card">
+                <summary>წაშლის მოთხოვნები: {closed.length}</summary>
+                {closed.map((c) => <p key={c.id}><span className="dim">{when(c.created)} · {c.codes.join(', ')}</span><br />{outcome(c)}</p>)}
+              </details>
+            )}
+            {older.length > 0 && (
+              <div className="card">
+                <h2>წინა შემოწმებები</h2>
+                {older.map((s) => (
+                  <details key={s.at}>
+                    <summary>{when(s.at)} · კოდები: {codesOf(s).length}</summary>
+                    <ScanView scan={s} spans={data.codes} />
+                  </details>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </>
   );
 }

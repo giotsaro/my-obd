@@ -17,14 +17,16 @@ export function Home({ name, vin, data, live }: { name: string; vin: string; dat
   const reading = live ?? data.reading;
   return (
     <>
-      <div>
-        <h1>{name}</h1>
-        {vin && <p className="dim">VIN: {vin}</p>}
+      <div className="top">
+        <div>
+          <h1>{name}</h1>
+          {vin && <p className="dim">VIN: {vin}</p>}
+        </div>
+        {scan && (codesOf(scan).length > 0
+          ? <a className="button danger" href="#/codes">შეცდომის კოდები: {codesOf(scan).length}</a>
+          : <p className="card ok">კოდები არ მოიძებნა · {when(scan.at)}</p>)}
       </div>
       {reading && <Warnings reading={reading} />}
-      {scan && (codesOf(scan).length > 0
-        ? <a className="button danger" href="#/codes">შეცდომის კოდები: {codesOf(scan).length}</a>
-        : <p className="card ok">კოდები არ მოიძებნა · {when(scan.at)}</p>)}
       {live && (
         <>
           <h2 className="live">ცოცხლად{ENGINE[live.engine] && ` · ${ENGINE[live.engine]}`}</h2>
@@ -34,17 +36,20 @@ export function Home({ name, vin, data, live }: { name: string; vin: string; dat
       {data.trips.length > 0 && (
         <>
           <Period days={days} set={setDays} />
-          {trips.length ? <><Totals trips={trips} /><Chart trips={trips} days={days} /></> : <p className="card dim">ამ დროში მგზავრობა არ ჩაწერილა.</p>}
+          {trips.length ? <Totals trips={trips} /> : <p className="card dim">ამ დროში მგზავრობა არ ჩაწერილა.</p>}
         </>
       )}
-      {parked && (
-        <div className="card">
-          <h2>სად დგას მანქანა</h2>
-          <p className="dim">{when(parked.at)}</p>
-          <ParkedMap place={parked} />
-          <a className="button" href={`https://maps.apple.com/?daddr=${parked.lat},${parked.lon}`} target="_blank" rel="noreferrer">გზის ჩვენება</a>
-        </div>
-      )}
+      <div className="pair">
+        {trips.length > 0 && <Chart trips={trips} days={days} />}
+        {parked && (
+          <div className="card">
+            <h2>სად დგას მანქანა</h2>
+            <p className="dim">{when(parked.at)}</p>
+            <ParkedMap place={parked} />
+            <a className="button" href={`https://maps.apple.com/?daddr=${parked.lat},${parked.lon}`} target="_blank" rel="noreferrer">გზის ჩვენება</a>
+          </div>
+        )}
+      </div>
       {!live && data.reading && (
         <>
           <div>

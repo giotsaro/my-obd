@@ -2,19 +2,19 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { dayOf, sum } from './format';
 import type { Trip } from './types';
 
-const H = 190;
+const MIN_H = 190;
 const LEFT = 42;
 const TOP = 10;
-const FLOOR = H - 24;
 
 /** Kilometres a day, or for the last 12 months when `days` is 0. */
 export function Chart({ trips, days }: { trips: Trip[]; days: number }) {
   const [shown, setShown] = useState<number>();
   const box = useRef<HTMLDivElement>(null);
-  // Drawn at its real width, so that the text keeps its size on a phone.
-  const [W, setW] = useState(340);
+  // Drawn at its real size, so that the text keeps its own.
+  const [[W, H], setSize] = useState([340, MIN_H]);
+  const FLOOR = H - 24;
   useLayoutEffect(() => {
-    const o = new ResizeObserver(([e]) => setW(Math.max(200, Math.round(e.contentRect.width))));
+    const o = new ResizeObserver(([e]) => setSize([Math.max(200, Math.round(e.contentRect.width)), Math.max(MIN_H, Math.round(e.contentRect.height))]));
     o.observe(box.current!);
     return () => o.disconnect();
   }, []);
@@ -36,7 +36,7 @@ export function Chart({ trips, days }: { trips: Trip[]; days: number }) {
   const text = (i: number) => `${bars[i].name}: ${bars[i].km.toFixed(1)} კმ`;
 
   return (
-    <div className="card">
+    <div className="card chart-card">
       <h2>{days ? 'კილომეტრი დღეების მიხედვით' : 'კილომეტრი, ბოლო 12 თვე'}</h2>
       <div className="chart" ref={box}>
         <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="გავლილი კილომეტრები">

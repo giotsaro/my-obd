@@ -70,7 +70,7 @@ export function Shell({ page = '', title, signOut, children }: { page?: string; 
           </nav>
         </>
       )}
-      <main className={page === 'map' || page === 'trips' ? 'wide' : undefined}>{children}</main>
+      <main className={signOut ? 'wide' : undefined}>{children}</main>
     </div>
   );
 }

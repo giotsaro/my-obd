@@ -90,12 +90,14 @@ function App() {
     content = (
       <>
         <h1>პარამეტრები</h1>
-        {DEMO ? <p className="card">სატესტო მაგალითში შესაცვლელი არაფერია.</p> : <DemoLink />}
-        {car && !DEMO && (
-          <Confirm label="ამ მანქანის მონაცემების წაშლა…" yes="წაშლა" act={async () => { await api('DELETE', `car?${query({ vin: car.vin })}`); await load(); }}>
-            <p>საიტიდან წაიშლება ყველაფერი, რაც შენახულია: {nameOf(car)}. აღდგენა ვერ მოხერხდება.</p>
-          </Confirm>
-        )}
+        <div className="options">
+          {DEMO ? <p className="card">სატესტო მაგალითში შესაცვლელი არაფერია.</p> : <DemoLink />}
+          {car && !DEMO && (
+            <Confirm label="ამ მანქანის მონაცემების წაშლა…" yes="წაშლა" act={async () => { await api('DELETE', `car?${query({ vin: car.vin })}`); await load(); }}>
+              <p>საიტიდან წაიშლება ყველაფერი, რაც შენახულია: {nameOf(car)}. აღდგენა ვერ მოხერხდება.</p>
+            </Confirm>
+          )}
+        </div>
       </>
     );
   } else if (!car || !data) {
