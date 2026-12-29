@@ -35,7 +35,11 @@ export function Site() {
   const { site, settings, setRemoteClear, remoteAnswer } = useObdContext();
   const [address, setAddress] = useState('');
   const [key, setKey] = useState('');
-  const problem = site.error && <Text style={s.error} accessibilityRole="alert">{PROBLEMS[site.error]}</Text>;
+  const problem = site.error && (
+    <Text style={s.error} accessibilityRole="alert">
+      {site.builtIn && site.error === 'KEY' ? 'საიტმა აპში ჩაშენებული გასაღები არ მიიღო. თუ საიტის გასაღები შეცვალეთ, აპი თავიდან უნდა აიწყოს.' : PROBLEMS[site.error]}
+    </Text>
+  );
 
   if (!site.address) {
     return (
@@ -64,7 +68,7 @@ export function Site() {
       <Button label={`კოდების წაშლა საიტიდან: ${settings.remoteClear ? 'ჩართულია' : 'გამორთულია'}`} selected={settings.remoteClear} onPress={() => setRemoteClear(!settings.remoteClear)} />
       {remoteAnswer && <Text style={s.dim}>საიტის ბოლო მოთხოვნა, {formatTime(remoteAnswer.at)}: {describe(remoteAnswer)}</Text>}
       <Button label="ახლავე ატვირთვა" disabled={site.busy} onPress={site.send} />
-      <Button label="საიტის მოხსნა აპიდან" onPress={site.leave} />
+      {!site.builtIn && <Button label="საიტის მოხსნა აპიდან" onPress={site.leave} />}
     </View>
   );
 }
