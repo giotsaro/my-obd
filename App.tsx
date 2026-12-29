@@ -5,6 +5,8 @@ import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, Text
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { describeDtc } from './src/obd/dtc';
 import { useObd, type SavedScan } from './src/useObd';
+import { useVehicle } from './src/useVehicle';
+import { vehicleName } from './src/vehicle';
 
 const C = { bg: '#0E1116', card: '#181D25', line: '#2A313C', text: '#F2F4F7', dim: '#9BA5B4', accent: '#4DA3FF', red: '#FF6B61', green: '#4CC38A' };
 const INTERNET_TEST_URL = 'https://www.apple.com/library/test/success.html';
@@ -36,6 +38,7 @@ function Main() {
           <KeepAwake />
           <View style={s.card}>
             <Text style={s.ok}>{obd.demo ? 'დემო რეჟიმი: მონაცემები გამოგონილია' : 'დაკავშირებულია'}</Text>
+            <Car vin={obd.car?.vin} demo={obd.demo} />
             <Text style={s.dim} selectable>VIN: {obd.car?.vin ?? 'მანქანა არ გასცემს'}</Text>
             <Text style={s.dim}>{obd.car?.adapter} · აკუმულატორი {obd.voltage?.toFixed(1) ?? '–'} V</Text>
             <Button label="გათიშვა" onPress={obd.disconnect} />
@@ -69,6 +72,38 @@ function Main() {
       )}
       <Internet />
     </ScrollView>
+  );
+}
+
+function Car({ vin, demo }: { vin?: string; demo: boolean }) {
+  const { state, vehicle, retry, save } = useVehicle(vin, demo);
+  const [name, setName] = useState('');
+  const [editing, setEditing] = useState(false);
+  if (state === 'searching') return <Text style={s.dim}>მანქანის მოდელი იძებნება…</Text>;
+  if (state === 'found' && vehicle && !editing) {
+    return (
+      <>
+        <Text style={s.heading}>{vehicleName(vehicle)}</Text>
+        {!demo && <Button label="სახელის შესწორება" onPress={() => { setName(vehicleName(vehicle)); setEditing(true); }} />}
+      </>
+    );
+  }
+  return (
+    <View style={s.group}>
+      {vehicle && <Text style={s.heading}>{vehicleName(vehicle)}</Text>}
+      {!editing && (
+        <Text style={s.text}>
+          {state === 'offline'
+            ? 'მოდელის საპოვნელად ინტერნეტია საჭირო. სცადეთ თავიდან ან ჩაწერეთ ხელით.'
+            : state === 'none'
+              ? 'მანქანა VIN-ს არ გასცემს. მარკა და მოდელი ჩაწერეთ ხელით.'
+              : 'ზუსტი მოდელი ბაზაში ვერ მოიძებნა. ჩაწერეთ ხელით.'}
+        </Text>
+      )}
+      <TextInput style={s.input} value={name} onChangeText={setName} accessibilityLabel="მარკა და მოდელი" placeholder="მარკა და მოდელი" placeholderTextColor={C.dim} />
+      <Button label="შენახვა" disabled={!name.trim()} onPress={() => { save(name); setEditing(false); }} />
+      {state === 'offline' && <Button label="თავიდან ცდა" onPress={retry} />}
+    </View>
   );
 }
 

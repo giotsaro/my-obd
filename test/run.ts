@@ -5,6 +5,7 @@ import { Elm327 } from '../src/obd/elm327';
 import { decodeDtc, parseDtcs, parseMessages, parseProtocol, parseVin, throwIfError } from '../src/obd/protocol';
 import { ElmSimulator } from '../src/obd/simulator';
 import type { Transport } from '../src/obd/transport';
+import { lookUpVehicle, parseVehicle, vehicleName } from '../src/vehicle';
 
 const CAN11 = parseProtocol('A6');
 
@@ -131,4 +132,20 @@ test('losing Wi-Fi mid-command rejects and notifies', async () => {
   await assert.rejects(elm.scan(), /DISCONNECTED/);
   assert.ok(notified);
   s.close();
+});
+
+test('names the car and never sends the serial number', async (t) => {
+  let url = '';
+  t.mock.method(globalThis, 'fetch', async (u: string) => {
+    url = u;
+    return Response.json({ Results: [{ Make: 'KIA', Model: 'Niro', ModelYear: '2019' }] });
+  });
+  const v = await lookUpVehicle('KNDCB3LC8K5123456');
+  assert.equal(vehicleName(v!), 'KIA Niro 2019');
+  assert.ok(url.includes('/KNDCB3LC*K5?') && !url.includes('123456'));
+});
+
+test('a car from another market gets only its make', () => {
+  assert.deepEqual(parseVehicle({ Results: [{ Make: 'VOLKSWAGEN', Model: '', ModelYear: '2010' }] }), { make: 'VOLKSWAGEN' });
+  assert.equal(parseVehicle({ Results: [{ Make: '' }] }), undefined);
 });
