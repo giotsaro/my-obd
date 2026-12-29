@@ -1,3 +1,17 @@
+import {
+  chooseFuelSource,
+  FUEL_RATE,
+  FUEL_TYPE,
+  fuelUse,
+  LAMBDA,
+  lambdaOf,
+  litresPerHourFromAir,
+  MAF,
+  mafGramsPerSecond,
+  rateLitresPerHour,
+  type FuelSource,
+  type FuelUse,
+} from './fuel';
 import type { Pid } from './pids';
 import { PIDS } from './pids';
 import {
@@ -32,6 +46,10 @@ export class Elm327 {
   adapter = '';
   vin?: string;
   pids: Pid[] = [];
+  /** undefined when this car gives nothing to work fuel use out from. */
+  fuelSource?: FuelSource;
+
+  private hasLambda = false;
 
   private protocol: Protocol = { can: false, headerChars: 0 };
   private buffer = '';
@@ -78,10 +96,31 @@ export class Elm327 {
 
   /** undefined when the car gives no answer for this PID right now. */
   async read(pid: Pid): Promise<number | undefined> {
-    const m = (await this.optional('01' + hex2(pid.pid))).find(
-      ({ data }) => data[0] === 0x41 && data[1] === pid.pid && data.length >= 2 + pid.bytes,
+    const b = await this.live(pid.pid, pid.bytes);
+    return b && pid.decode(b);
+  }
+
+  /** Current fuel use. Pass the latest speed to get litres per 100 km while moving. */
+  async readFuel(speedKmh: number | undefined): Promise<FuelUse | undefined> {
+    if (this.fuelSource === 'rate') {
+      const b = await this.live(FUEL_RATE, 2);
+      return b && fuelUse(rateLitresPerHour(b), speedKmh, 'rate');
+    }
+    if (this.fuelSource === 'maf') {
+      const air = await this.live(MAF, 2);
+      if (!air) return undefined;
+      const mix = this.hasLambda ? await this.live(LAMBDA, 2) : undefined;
+      return fuelUse(litresPerHourFromAir(mafGramsPerSecond(air), mix && lambdaOf(mix)), speedKmh, 'maf');
+    }
+    return undefined;
+  }
+
+  /** Data bytes of one mode 01 reading. */
+  private async live(pid: number, bytes: number): Promise<number[] | undefined> {
+    const m = (await this.optional('01' + hex2(pid))).find(
+      ({ data }) => data[0] === 0x41 && data[1] === pid && data.length >= 2 + bytes,
     );
-    return m && pid.decode(m.data.slice(2));
+    return m?.data.slice(2);
   }
 
   /** Battery voltage as the adapter measures it. */
@@ -135,6 +174,9 @@ export class Elm327 {
       parseSupported(messages, base).forEach((p) => supported.add(p));
     }
     this.pids = PIDS.filter((p) => supported.has(p.pid));
+    const fuelType = supported.has(FUEL_TYPE) ? (await this.live(FUEL_TYPE, 1))?.[0] : undefined;
+    this.fuelSource = chooseFuelSource(supported, fuelType);
+    this.hasLambda = supported.has(LAMBDA);
   }
 
   private async request(cmd: string): Promise<Message[]> {

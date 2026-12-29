@@ -17,6 +17,8 @@ appId: com.myobd.app
 - extendedWaitUntil:
     visible: "დაკავშირებულია"
     timeout: 40000
+- scrollUntilVisible:
+    element: "საწვავის ხარჯი.*"
 - takeScreenshot: shots/home
 - tapOn: "კოდები"
 - tapOn: "კოდების წაკითხვა"

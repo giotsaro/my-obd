@@ -3,6 +3,7 @@ import net from 'node:net';
 import { test } from 'node:test';
 import { explainDtc } from '../src/obd/dtc';
 import { Elm327 } from '../src/obd/elm327';
+import { chooseFuelSource, fuelUse, litresPerHourFromAir } from '../src/obd/fuel';
 import { decodeDtc, parseDtcs, parseMessages, parseProtocol, parseVin, throwIfError } from '../src/obd/protocol';
 import { ElmSimulator } from '../src/obd/simulator';
 import type { Transport } from '../src/obd/transport';
@@ -95,6 +96,8 @@ test('full session over TCP', async () => {
   const values = await Promise.all(elm.pids.map((p) => elm.read(p)));
   assert.ok(values.every((v) => v !== undefined));
   assert.equal(await elm.voltage(), 14.1);
+  assert.equal((await elm.readFuel(60))?.per, '100km');
+  assert.equal((await elm.readFuel(0))?.per, 'hour');
   assert.deepEqual(await elm.scan(), { stored: ['P0420', 'P0171'], pending: ['P0302'], permanent: [], checkEngine: true });
   await elm.clearDtcs();
   assert.deepEqual((await elm.scan()).stored, []);
@@ -157,4 +160,15 @@ test('explains codes without guessing at maker-specific ones', () => {
   assert.equal(explainDtc('P0313').exact, false);
   assert.ok(explainDtc('P0198').causes.length > 0 && !explainDtc('P0198').exact);
   for (const c of ['P1326', 'C1ABC', 'B123F', 'U1000', 'P3400']) assert.deepEqual(explainDtc(c).causes, []);
+});
+
+test('works fuel use out from what the car offers', () => {
+  // 10 g/s of air at the ideal mixture burns 36000 / 14.7 = 2449 g, or 3.29 l, of petrol an hour.
+  assert.ok(Math.abs(litresPerHourFromAir(10) - 3.29) < 0.01);
+  assert.equal(litresPerHourFromAir(10, 0), litresPerHourFromAir(10));
+  assert.deepEqual(fuelUse(6, 60, 'rate'), { litres: 10, per: '100km', estimated: false });
+  assert.deepEqual(fuelUse(0.8, 0, 'maf'), { litres: 0.8, per: 'hour', estimated: true });
+  assert.equal(chooseFuelSource(new Set([0x10, 0x5e]), 4), 'rate');
+  assert.equal(chooseFuelSource(new Set([0x10]), 4), undefined, 'no air flow estimate for a diesel');
+  assert.equal(chooseFuelSource(new Set([0x0d]), 1), undefined);
 });

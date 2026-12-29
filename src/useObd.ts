@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Elm327, type ScanResult } from './obd/elm327';
+import type { FuelUse } from './obd/fuel';
 import type { Pid } from './obd/pids';
 import { ObdError } from './obd/protocol';
 import { createDemoTransport } from './obd/simulator';
@@ -9,7 +10,7 @@ import { createTcpTransport } from './obd/tcp';
 export type Settings = { host: string; port: string };
 export type SavedScan = ScanResult & { at: string; vin?: string };
 /** What was read from the last real car, kept for after the link is gone. */
-export type SavedCar = { at: string; vin?: string; adapter: string; voltage?: number; values: Record<number, number> };
+export type SavedCar = { at: string; vin?: string; adapter: string; voltage?: number; values: Record<number, number>; fuel?: FuelUse };
 type Status = 'idle' | 'connecting' | 'connected';
 
 const DEFAULTS: Settings = { host: '192.168.0.10', port: '35000' };
@@ -19,6 +20,7 @@ const CAR_KEY = 'lastCar';
 const SAVE_EVERY_MS = 5000;
 const MAX_SCANS = 50;
 const POLL_PAUSE_MS = 150;
+const SPEED_PID = 0x0d;
 
 function explain(e: unknown): string {
   switch (e instanceof ObdError ? e.code : undefined) {
@@ -43,8 +45,9 @@ export function useObd() {
   const [status, setStatus] = useState<Status>('idle');
   const [demo, setDemo] = useState(false);
   const [error, setError] = useState<string>();
-  const [car, setCar] = useState<{ vin?: string; adapter: string; pids: Pid[] }>();
+  const [car, setCar] = useState<{ vin?: string; adapter: string; pids: Pid[]; hasFuel: boolean }>();
   const [values, setValues] = useState<Record<number, number | undefined>>({});
+  const [fuel, setFuel] = useState<FuelUse>();
   const [voltage, setVoltage] = useState<number>();
   const [scans, setScans] = useState<SavedScan[]>([]);
   const [scan, setScan] = useState<SavedScan>();
@@ -86,6 +89,12 @@ export function useObd() {
           seen.at = new Date().toISOString();
         }
         if (elm.current === e) setValues((old) => ({ ...old, [pid.pid]: v }));
+        // Right after the speed, so that both belong to the same moment.
+        if (pid.pid === SPEED_PID && e.fuelSource) {
+          const f = await e.readFuel(v).catch(() => undefined);
+          if (f) seen.fuel = f;
+          if (elm.current === e) setFuel(f);
+        }
       }
       const v = await e.voltage().catch(() => undefined);
       if (v !== undefined) seen.voltage = v;
@@ -111,6 +120,7 @@ export function useObd() {
     setError(undefined);
     setScan(undefined);
     setValues({});
+    setFuel(undefined);
     setVoltage(undefined);
     setCar(undefined);
     setDemo(useDemo);
@@ -131,7 +141,7 @@ export function useObd() {
         e.close();
         return false;
       }
-      setCar({ vin: e.vin, adapter: e.adapter, pids: e.pids });
+      setCar({ vin: e.vin, adapter: e.adapter, pids: e.pids, hasFuel: !!e.fuelSource });
       setStatus('connected');
       poll(e, useDemo);
       return true;
@@ -168,5 +178,5 @@ export function useObd() {
     }
   };
 
-  return { settings, setSettings, status, demo, error, car, values, voltage, scan, scans, lastCar, busy, connect, disconnect, act };
+  return { settings, setSettings, status, demo, error, car, values, fuel, voltage, scan, scans, lastCar, busy, connect, disconnect, act };
 }

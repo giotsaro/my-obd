@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
+import type { FuelUse } from '../obd/fuel';
 import { PIDS, type Pid } from '../obd/pids';
 import type { SavedCar } from '../useObd';
 import { useVehicle } from '../useVehicle';
@@ -38,7 +39,7 @@ export function Car({ vin, demo }: { vin?: string; demo: boolean }) {
   );
 }
 
-export function Readings({ pids, values }: { pids: Pid[]; values: Record<number, number | undefined> }) {
+export function Readings({ pids, values, fuel, showFuel }: { pids: Pid[]; values: Record<number, number | undefined>; fuel?: FuelUse; showFuel: boolean }) {
   return (
     <View style={s.grid}>
       {pids.map((p) => (
@@ -49,6 +50,14 @@ export function Readings({ pids, values }: { pids: Pid[]; values: Record<number,
           </Text>
         </View>
       ))}
+      {showFuel && (
+        <View style={s.tile}>
+          <Text style={s.dim}>საწვავის ხარჯი{fuel?.estimated ? ' (დაახლ.)' : ''}</Text>
+          <Text style={s.value}>
+            {fuel?.litres.toFixed(1) ?? '–'} <Text style={s.unit}>{fuel?.per === 'hour' ? 'ლ/სთ' : 'ლ/100 კმ'}</Text>
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -64,7 +73,7 @@ export function LastCar({ car }: { car: SavedCar }) {
         {car.voltage !== undefined && <Text style={s.dim}>აკუმულატორი {car.voltage.toFixed(1)} V</Text>}
         <Text style={s.dim}>ქვემოთ შენახული მონაცემებია, არა მიმდინარე.</Text>
       </View>
-      <Readings pids={PIDS.filter((p) => p.pid in car.values)} values={car.values} />
+      <Readings pids={PIDS.filter((p) => p.pid in car.values)} values={car.values} fuel={car.fuel} showFuel={!!car.fuel} />
     </>
   );
 }

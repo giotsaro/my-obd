@@ -18,7 +18,7 @@ export default function Home() {
           <Text style={s.dim} selectable>VIN: {obd.car?.vin ?? 'მანქანა არ გასცემს'}</Text>
           <Text style={s.dim}>აკუმულატორი {obd.voltage?.toFixed(1) ?? '–'} V</Text>
         </View>
-        <Readings pids={obd.car?.pids ?? []} values={obd.values} />
+        <Readings pids={obd.car?.pids ?? []} values={obd.values} fuel={obd.fuel} showFuel={!!obd.car?.hasFuel} />
       </Page>
     );
   }
