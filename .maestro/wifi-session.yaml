@@ -69,6 +69,52 @@ appId: com.myobd.app
 - tapOn: "კოდები"
 - scrollUntilVisible:
     element: "P0420"
+# test/site-server.ts asks for the codes to be cleared. This car is running, so the app must refuse.
+- tapOn: "დაკავშირება"
+- scrollUntilVisible:
+    element: "საიტთან დაკავშირება"
+    centerElement: true
+- tapOn: "საიტის მისამართი"
+- inputText: "http://127.0.0.1:35080"
+- tapOn: "ჩემი საიტი"
+- tapOn: "საიტის გასაღები"
+- inputText: "test-key-0123456789"
+- tapOn: "ჩემი საიტი"
+- tapOn: "საიტთან დაკავშირება"
+- extendedWaitUntil:
+    visible: "ჩემი საიტი"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "ყველაფერი ატვირთულია.*"
+- takeScreenshot: shots/site
+- scrollUntilVisible:
+    element: "კოდების წაშლა საიტიდან: გამორთულია"
+    centerElement: true
+- tapOn: "კოდების წაშლა საიტიდან: გამორთულია"
+- scrollUntilVisible:
+    element: ".*კოდები არ წაიშალა: მანქანა დაქოქილი იყო"
+    timeout: 90000
+# The second adapter's car has only its ignition on.
+- scrollUntilVisible:
+    element: "გათიშვა"
+    direction: UP
+- tapOn: "გათიშვა"
+- tapOn: "35000"
+- eraseText: 10
+- inputText: "35001"
+- tapOn: "1\\. .*"
+- tapOn: "ადაპტერთან დაკავშირება"
+- extendedWaitUntil:
+    visible: "დაკავშირებულია"
+    timeout: 40000
+- tapOn: "დაკავშირება"
+- scrollUntilVisible:
+    element: ".*კოდები წაიშალა"
+    timeout: 90000
+- takeScreenshot: shots/site-cleared
+- scrollUntilVisible:
+    element: "გათიშვა"
+    direction: UP
 # A simulator has no Bluetooth, so this only shows that the native module loads and answers.
 - tapOn: "დაკავშირება"
 - tapOn: "გათიშვა"

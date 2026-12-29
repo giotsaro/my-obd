@@ -1,13 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
+import { VEHICLE_PREFIX } from './history';
 import { lookUpVehicle, type Vehicle } from './vehicle';
 
 type State = 'none' | 'searching' | 'found' | 'unknown' | 'offline';
 
 const RETRY_MS = 15000;
 
-const key = (vin: string) => `vehicle:${vin}`;
+const key = (vin: string) => VEHICLE_PREFIX + vin;
 
 /** The car behind a VIN: from the phone's memory if seen before, otherwise looked up online once. */
 export function useVehicle(vin: string | undefined, demo: boolean) {

@@ -3,8 +3,10 @@ import type { FuelUse } from './obd/fuel';
 import { RPM_PID, SPEED_PID } from './obd/pids';
 import type { Sample } from './trip';
 
-/** A running engine (or a hybrid that is ready to drive) charges the battery above this. */
-const CHARGING_VOLTS = 13;
+/** A running engine (or a hybrid that is ready to drive) usually charges the battery above this. A full lithium one, as in the Kia Niro, rests below it. */
+const CHARGING_VOLTS = 13.6;
+/** Below this nothing is charging it. */
+const RESTING_VOLTS = 13;
 
 const TIMING = {
   pollPause: 150,
@@ -67,7 +69,7 @@ export type DriveHooks = {
   onFuel: (f: FuelUse | undefined) => void;
   onVoltage: (v: number | undefined) => void;
   onSample: (s: Sample) => void;
-  onRound: () => void;
+  onRound: () => void | Promise<void>;
 };
 
 /** Reads the car over and over. Resolves to 'off' when it is switched off, 'closed' when `active` turns false. */
@@ -123,13 +125,14 @@ export async function readCar(e: Elm327, h: DriveHooks, timing = TIMING): Promis
       await wait(timing.pollPause);
     }
     if (!h.active()) break;
-    h.onRound();
+    await h.onRound();
+    if (!h.active()) break;
 
     silent = answers || !e.pids.length ? 0 : silent + 1;
     if (silent >= SILENT_ROUNDS) return 'off';
 
     // Some cars keep answering for as long as they are asked. Let them sleep once parked.
-    const still = !speed && !rpm && volts !== undefined && volts < CHARGING_VOLTS;
+    const still = !speed && !rpm && volts !== undefined && volts < RESTING_VOLTS;
     stillSince = still ? (stillSince ?? Date.now()) : undefined;
     if (stillSince !== undefined && h.background() && Date.now() - stillSince >= timing.parked) return 'off';
   }

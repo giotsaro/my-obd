@@ -20,7 +20,7 @@ jobs:
           cd ios
           WORKSPACE=$(ls -d *.xcworkspace)
           xcodebuild -workspace "$WORKSPACE" -scheme "${WORKSPACE%.xcworkspace}" -configuration Release \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGN_IDENTITY=- -quiet
       - name: Install Maestro
         run: curl -fsSL https://get.maestro.mobile.dev | bash
       - name: Start a simulator
@@ -31,6 +31,8 @@ jobs:
       - name: Connect and read codes
         run: |
           npx tsx test/adapter-server.ts &
+          npx tsx test/adapter-server.ts 35001 off &
+          npx tsx test/site-server.ts &
           set -o pipefail
           ~/.maestro/bin/maestro test --debug-output debug .maestro/wifi-session.yaml 2>&1 | tee maestro.log || {
             tail -c 3000 maestro.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=maestro::/'

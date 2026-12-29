@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { ActivityIndicator, Text, TextInput, View } from 'react-native';
 import { Automatic } from '../../components/automatic';
 import { AdapterReport, Bluetooth } from '../../components/bluetooth';
+import { Site } from '../../components/site';
 import { Internet } from '../../components/internet';
 import { Button, C, Page, s } from '../../components/ui';
 import { useObdContext } from '../../ObdContext';
@@ -14,6 +15,7 @@ export default function Connect() {
       {report && <AdapterReport report={report} />}
       <Adapter />
       <Automatic />
+      <Site />
       {/* Bluetooth leaves the phone's internet alone. */}
       {settings.link === 'wifi' && <Internet />}
     </Page>

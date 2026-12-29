@@ -1,5 +1,5 @@
 import { Text, View } from 'react-native';
-import { Page, formatTime, s } from '../../components/ui';
+import { formatClock, formatTime, Page, s } from '../../components/ui';
 import { useObdContext } from '../../ObdContext';
 import { averageSpeed, litresPer100, tripHours, type Trip } from '../../trip';
 
@@ -39,6 +39,11 @@ function TripCard({ trip }: { trip: Trip }) {
       <Text style={s.dim}>{formatTime(trip.start)}</Text>
       <Text style={s.heading}>{trip.km.toFixed(1)} კმ · {duration(trip)}</Text>
       <Text style={s.text}>საშუალო {averageSpeed(trip).toFixed(0)} კმ/სთ, მაქსიმალური {trip.maxSpeed.toFixed(0)} კმ/სთ</Text>
+      {!!trip.stops?.length && (
+        <Text style={s.text}>
+          გაჩერება: {trip.stops.map((x) => `${formatClock(x.at)} (${Math.round((Date.parse(x.until) - Date.parse(x.at)) / 60000)} წთ)`).join(', ')}
+        </Text>
+      )}
       {per100 !== undefined && (
         <Text style={s.text}>
           საწვავი{trip.estimated ? ' (დაახლ.)' : ''}: {trip.litres!.toFixed(1)} ლ, {per100.toFixed(1)} ლ/100 კმ
