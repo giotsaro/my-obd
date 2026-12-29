@@ -81,9 +81,10 @@ appId: com.myobd.app
 - inputText: "test-key-0123456789"
 - tapOn: "ჩემი საიტი"
 - tapOn: "საიტთან დაკავშირება"
-- extendedWaitUntil:
-    visible: "ჩემი საიტი"
-    timeout: 10000
+# iOS offers to save the key as a password.
+- tapOn:
+    text: "Not Now"
+    optional: true
 - scrollUntilVisible:
     element: "ყველაფერი ატვირთულია.*"
 - takeScreenshot: shots/site
