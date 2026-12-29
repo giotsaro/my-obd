@@ -7,6 +7,8 @@ export class ElmSimulator {
   private cleared = false;
   private started = Date.now();
 
+  constructor(private vin = 'DEMO0000000000001') {}
+
   reply(cmdRaw: string): string {
     const cmd = cmdRaw.replace(/\s+/g, '').toUpperCase();
     const echo = this.echo ? cmdRaw + '\r' : '';
@@ -44,7 +46,7 @@ export class ElmSimulator {
       '0146': [0x41, 0x46, 40 + 11],
       '015B': [0x41, 0x5b, 140],
       '015C': [0x41, 0x5c, 40 + 92],
-      '0902': [0x49, 0x02, 0x01, ...[...'DEMO0000000000001'].map((c) => c.charCodeAt(0))],
+      '0902': [0x49, 0x02, 0x01, ...[...this.vin].map((c) => c.charCodeAt(0))],
       '03': this.cleared ? [0x43, 0x00] : [0x43, 0x02, 0x04, 0x20, 0x01, 0x71],
       '07': this.cleared ? [0x47, 0x00] : [0x47, 0x01, 0x03, 0x02],
       '0A': [0x4a, 0x00],

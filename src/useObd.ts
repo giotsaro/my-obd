@@ -8,11 +8,15 @@ import { createTcpTransport } from './obd/tcp';
 
 export type Settings = { host: string; port: string };
 export type SavedScan = ScanResult & { at: string; vin?: string };
+/** What was read from the last real car, kept for after the link is gone. */
+export type SavedCar = { at: string; vin?: string; adapter: string; voltage?: number; values: Record<number, number> };
 type Status = 'idle' | 'connecting' | 'connected';
 
 const DEFAULTS: Settings = { host: '192.168.0.10', port: '35000' };
 const SETTINGS_KEY = 'settings';
 const SCANS_KEY = 'scans';
+const CAR_KEY = 'lastCar';
+const SAVE_EVERY_MS = 5000;
 const MAX_SCANS = 50;
 const POLL_PAUSE_MS = 150;
 
@@ -44,12 +48,14 @@ export function useObd() {
   const [voltage, setVoltage] = useState<number>();
   const [scans, setScans] = useState<SavedScan[]>([]);
   const [scan, setScan] = useState<SavedScan>();
+  const [lastCar, setLastCar] = useState<SavedCar>();
   const [busy, setBusy] = useState<'scan' | 'clear'>();
   const elm = useRef<Elm327>(undefined);
 
   useEffect(() => {
     AsyncStorage.getItem(SETTINGS_KEY).then((s) => s && setSettings(JSON.parse(s)));
     AsyncStorage.getItem(SCANS_KEY).then((s) => s && setScans(JSON.parse(s)));
+    AsyncStorage.getItem(CAR_KEY).then((s) => s && setLastCar(JSON.parse(s)));
     return () => elm.current?.close();
   }, []);
 
@@ -60,18 +66,38 @@ export function useObd() {
     setStatus('idle');
   }, []);
 
-  const poll = async (e: Elm327) => {
+  const saveCar = (c: SavedCar) => {
+    setLastCar(c);
+    AsyncStorage.setItem(CAR_KEY, JSON.stringify(c)).catch(() => {});
+  };
+
+  const poll = async (e: Elm327, isDemo: boolean) => {
+    const seen: SavedCar = { at: new Date().toISOString(), vin: e.vin, adapter: e.adapter, values: {} };
+    const save = () => !isDemo && saveCar({ ...seen, values: { ...seen.values } });
+    save();
+    let savedAt = 0;
     while (elm.current === e) {
       for (const pid of e.pids) {
-        if (elm.current !== e) return;
+        if (elm.current !== e) break;
         // One unanswered reading blanks its tile; a dead link ends the loop through onDisconnect.
         const v = await e.read(pid).catch(() => undefined);
+        if (v !== undefined) {
+          seen.values[pid.pid] = v;
+          seen.at = new Date().toISOString();
+        }
         if (elm.current === e) setValues((old) => ({ ...old, [pid.pid]: v }));
       }
       const v = await e.voltage().catch(() => undefined);
+      if (v !== undefined) seen.voltage = v;
       if (elm.current === e) setVoltage(v);
+      if (Date.now() - savedAt >= SAVE_EVERY_MS) {
+        save();
+        savedAt = Date.now();
+      }
       await new Promise((r) => setTimeout(r, POLL_PAUSE_MS));
     }
+    // Unless another car is being connected already, keep the very last readings.
+    if (!elm.current) save();
   };
 
   const connect = async (useDemo: boolean) => {
@@ -103,7 +129,7 @@ export function useObd() {
       if (elm.current !== e) return e.close();
       setCar({ vin: e.vin, adapter: e.adapter, pids: e.pids });
       setStatus('connected');
-      poll(e);
+      poll(e, useDemo);
     } catch (err) {
       if (elm.current !== e) return;
       elm.current = undefined;
@@ -136,5 +162,5 @@ export function useObd() {
     }
   };
 
-  return { settings, setSettings, status, demo, error, car, values, voltage, scan, scans, busy, connect, disconnect, act };
+  return { settings, setSettings, status, demo, error, car, values, voltage, scan, scans, lastCar, busy, connect, disconnect, act };
 }

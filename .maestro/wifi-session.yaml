@@ -19,3 +19,16 @@ appId: com.myobd.app
 - tapOn: "კოდების წაკითხვა"
 - scrollUntilVisible:
     element: "P0420"
+# The car, its model and its codes must survive the end of the connection.
+- scrollUntilVisible:
+    element: "გათიშვა"
+    direction: UP
+- tapOn: "გათიშვა"
+- scrollUntilVisible:
+    element: "KIA Niro 2019"
+- stopApp
+- launchApp
+- scrollUntilVisible:
+    element: "KIA Niro 2019"
+- scrollUntilVisible:
+    element: "P0420"

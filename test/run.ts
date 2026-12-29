@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { test } from 'node:test';
+import { explainDtc } from '../src/obd/dtc';
 import { Elm327 } from '../src/obd/elm327';
 import { decodeDtc, parseDtcs, parseMessages, parseProtocol, parseVin, throwIfError } from '../src/obd/protocol';
 import { ElmSimulator } from '../src/obd/simulator';
@@ -148,4 +149,12 @@ test('names the car and never sends the serial number', async (t) => {
 test('a car from another market gets only its make', () => {
   assert.deepEqual(parseVehicle({ Results: [{ Make: 'VOLKSWAGEN', Model: '', ModelYear: '2010' }] }), { make: 'VOLKSWAGEN' });
   assert.equal(parseVehicle({ Results: [{ Make: '' }] }), undefined);
+});
+
+test('explains codes without guessing at maker-specific ones', () => {
+  assert.ok(explainDtc('P0420').exact && explainDtc('P0420').causes.length > 0);
+  assert.match(explainDtc('P0312').title, /12$/);
+  assert.equal(explainDtc('P0313').exact, false);
+  assert.ok(explainDtc('P0198').causes.length > 0 && !explainDtc('P0198').exact);
+  for (const c of ['P1326', 'C1ABC', 'B123F', 'U1000', 'P3400']) assert.deepEqual(explainDtc(c).causes, []);
 });
