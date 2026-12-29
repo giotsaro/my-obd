@@ -3,17 +3,15 @@ import { Chart } from './Chart';
 import { codesOf } from './Codes';
 import { when } from './format';
 import { ParkedMap } from './Map';
+import { inPeriod, Period } from './period';
 import { Readings, Totals, Warnings } from './parts';
 import type { CarData, Live } from './types';
 
-const PERIODS: [days: number, label: string][] = [[7, '7 დღე'], [30, '30 დღე'], [0, 'სულ']];
 const ENGINE = { off: 'ძრავი გამორთულია', running: 'ძრავი მუშაობს', unknown: '' };
 
 export function Home({ name, vin, data, live }: { name: string; vin: string; data: CarData; live?: Live }) {
   const [days, setDays] = useState(30);
-  const now = new Date();
-  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1);
-  const trips = days ? data.trips.filter((t) => new Date(t.id) >= from) : data.trips;
+  const trips = inPeriod(data.trips, days);
   const { parked } = data;
   const scan = data.scans[0];
   const reading = live ?? data.reading;
@@ -35,9 +33,7 @@ export function Home({ name, vin, data, live }: { name: string; vin: string; dat
       )}
       {data.trips.length > 0 && (
         <>
-          <div className="chips" role="group" aria-label="პერიოდი">
-            {PERIODS.map(([d, label]) => <button key={d} aria-pressed={days === d} onClick={() => setDays(d)}>{label}</button>)}
-          </div>
+          <Period days={days} set={setDays} />
           {trips.length ? <><Totals trips={trips} /><Chart trips={trips} days={days} /></> : <p className="card dim">ამ დროში მგზავრობა არ ჩაწერილა.</p>}
         </>
       )}

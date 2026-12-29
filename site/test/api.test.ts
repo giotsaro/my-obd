@@ -27,7 +27,7 @@ const trip = (more: object = {}) => ({
 const scan = (at: string, stored: string[] = []) => ({ at, vin: VIN, stored, pending: [] });
 
 test('nothing is given out without the key', async () => {
-  for (const [m, p] of [['GET', 'ping'], ['GET', 'cars'], ['GET', `car?vin=${VIN}`], ['GET', 'path'], ['GET', 'commands'], ['GET', 'realtime'], ['DELETE', 'car'], ['DELETE', 'trip']]) {
+  for (const [m, p] of [['GET', 'ping'], ['GET', 'cars'], ['GET', `car?vin=${VIN}`], ['GET', 'path'], ['GET', 'paths'], ['GET', 'commands'], ['GET', 'realtime'], ['DELETE', 'car'], ['DELETE', 'trip']]) {
     assert.equal((await call(m, p, undefined, {})).status, 401, `${m} ${p}`);
     assert.equal((await call(m, p, undefined, { Authorization: 'Bearer wrong-key-0123456789' })).status, 401);
   }
@@ -61,7 +61,21 @@ test('trips: stops, path, repeats, and late uploads', async () => {
   assert.equal(trips[0].km, 25);
   assert.equal(trips[0].stops.length, 2);
   assert.deepEqual((await call('GET', `path?vin=${VIN}&id=${trip().id}`)).body, [[0, 41.7, 44.8, 0], [10, 41.701, 44.801, 40]]);
+  const paths = async (from: string) => (await call('GET', `paths?vin=${VIN}&from=${from}`)).body;
+  assert.deepEqual(await paths('2026-12-28T00:00:00.000Z'), { [trip().id]: [[41.7, 44.8], [41.701, 44.801]] });
+  assert.deepEqual(await paths('2026-12-29T00:00:00.000Z'), {});
+  assert.equal((await call('GET', `paths?vin=${VIN}&from=x`)).status, 400);
   assert.deepEqual((await call('GET', 'cars')).body, [{ vin: VIN, car: { make: 'KIA', model: 'Niro', year: '2019' } }]);
+});
+
+test('the map gets long paths thinned out, with both ends', async () => {
+  const id = '2026-11-01T08:00:00.000Z';
+  const points = Array.from({ length: 5000 }, (_, i) => [i, 41 + i / 10000, 44, 50]);
+  await upload({ trips: [trip({ id, vin: 'LONGPATH000000000', end: '2026-11-01T10:00:00.000Z', points })] });
+  const path = (await call('GET', `paths?vin=LONGPATH000000000&from=${id}`)).body[id];
+  assert.ok(path.length <= 201);
+  assert.deepEqual([path[0], path.at(-1)], [[41, 44], [41.4999, 44]]);
+  await call('DELETE', 'car?vin=LONGPATH000000000');
 });
 
 test('a bad item is named and the rest is saved', async () => {

@@ -4,15 +4,20 @@ import { useEffect, useRef } from 'react';
 import { clock } from './format';
 import type { Parked, Point, Stop } from './types';
 
+export function newMap(box: HTMLElement): L.Map {
+  const m = L.map(box);
+  m.attributionControl.setPrefix(false);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  }).addTo(m);
+  return m;
+}
+
 function useMap(draw: (m: L.Map) => void, deps: unknown[]) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const m = L.map(box.current!);
-    m.attributionControl.setPrefix(false);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(m);
+    const m = newMap(box.current!);
     draw(m);
     return () => void m.remove();
   }, deps);

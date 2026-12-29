@@ -1,5 +1,6 @@
 import { channelName, isAllowed, isKey, MIN_KEY, noCookie, sessionCookie } from './auth.js';
-import { BadInput } from './check.js';
+import type { Point } from '../src/types.js';
+import { BadInput, time } from './check.js';
 import { answerCommand, cancelCommand, createCommand, isId, lastCommands, openCommands } from './commands.js';
 import { prepare, type Db } from './db.js';
 import { upload } from './upload.js';
@@ -10,6 +11,9 @@ const MAX_BODY = 2_000_000;
 const MAX_SCANS = 50;
 const MAX_CODES = 500;
 const MAX_TRIPS = 2000;
+/** For the map of many trips at once. */
+const MAX_PATHS = 300;
+const MAX_PATH_POINTS = 200;
 
 class Fail extends Error {
   constructor(
@@ -35,6 +39,21 @@ async function read(r: Request): Promise<unknown> {
   } catch {
     throw new Fail(400, 'JSON');
   }
+}
+
+/** The newest paths since `from`, each thinned out: a map of many trips does not need every point. */
+async function readPaths(db: Db, vin: string, from: string) {
+  const { rows } = await db.query<{ id: string; data: string }>(
+    "SELECT id, data FROM obd.records WHERE vin = $1 AND kind = 'path' AND id >= $2 ORDER BY id DESC LIMIT $3",
+    [vin, from, MAX_PATHS],
+  );
+  return Object.fromEntries(
+    rows.map((r) => {
+      const points = JSON.parse(r.data) as Point[];
+      const step = Math.ceil(points.length / MAX_PATH_POINTS);
+      return [r.id, points.filter((_, i) => i % step === 0 || i === points.length - 1).map(([, lat, lon]) => [lat, lon])];
+    }),
+  );
 }
 
 /** The car used last comes first. */
@@ -110,6 +129,7 @@ export function createHandler(env: Env, db: Db | undefined) {
       await db.query('DELETE FROM obd.commands WHERE vin = $1', [vin]);
       return json({});
     }
+    if (route === 'GET paths') return json(await readPaths(db, vin, time(url.searchParams.get('from'), 'from')));
     const trip = url.searchParams.get('id') ?? '';
     if (route === 'GET path') {
       const { rows } = await db.query<{ data: string }>("SELECT data FROM obd.records WHERE vin = $1 AND kind = 'path' AND id = $2", [vin, trip]);

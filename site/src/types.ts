@@ -35,6 +35,7 @@ export type Trip = {
   gaps?: boolean;
   stops: Stop[];
 };
+export type LatLon = [lat: number, lon: number];
 /** [seconds since the start, latitude, longitude, km/h] */
 export type Point = [number, number, number, number];
 
