@@ -31,6 +31,13 @@ form { display: grid; gap: 10px; }
 .trip { color: inherit; text-decoration: none; gap: 4px; }
 .trip strong { font-size: 15px; }
 a.trip:hover { background: var(--hover); }
+a.trip[aria-current] { background: var(--hover); box-shadow: inset 0 0 0 2px var(--accent); }
+.trip-list, .split-page { display: grid; align-content: start; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.split { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 20px; align-items: start; }
+.split .trip-list { position: sticky; top: 77px; max-height: calc(100dvh - 93px); overflow-y: auto; overscroll-behavior: contain; gap: 8px; padding-right: 6px; scrollbar-width: thin; }
+.split .trip { padding: 12px 14px; gap: 2px; }
+.split .map { height: calc(100dvh - 350px); min-height: 380px; }
+p.map { place-content: center; }
 .map { height: min(60vh, 440px); border-radius: 14px; background: var(--card); z-index: 0; }
 .map.small { height: 220px; }
 .leaflet-container { font: inherit; font-size: 12px; }

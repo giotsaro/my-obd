@@ -9,7 +9,7 @@ import { MapPage } from './MapPage';
 import { Confirm } from './parts';
 import { Shell } from './Shell';
 import './style.css';
-import { TripPage, Trips } from './Trips';
+import { Trips } from './Trips';
 import type { Car, CarData } from './types';
 
 type Listed = { vin: string; car: Car | null };
@@ -106,8 +106,7 @@ function App() {
         <DemoLink />
       </>
     );
-  } else if (page === 'trips') content = <Trips trips={data.trips} />;
-  else if (page === 'trip') content = <TripPage key={id} vin={car.vin} trip={data.trips.find((t) => t.id === id)} reload={reload} />;
+  } else if (page === 'trips' || page === 'trip') content = <Trips key={car.vin} vin={car.vin} trips={data.trips} id={page === 'trip' ? id : undefined} reload={reload} />;
   else if (page === 'map') content = <MapPage vin={car.vin} data={data} />;
   else if (page === 'codes') content = <Codes vin={car.vin} data={data} live={live} poke={poke} reload={reload} />;
   else content = <Home name={nameOf(car)} vin={car.vin} data={data} live={live} />;
