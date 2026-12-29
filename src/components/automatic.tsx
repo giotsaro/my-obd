@@ -13,9 +13,9 @@ export function Automatic() {
       </Text>
       <Button label={`ავტომატური დაკავშირება: ${settings.auto ? 'ჩართულია' : 'გამორთულია'}`} selected={settings.auto} onPress={() => setAuto(!settings.auto)} />
       <Text style={s.text}>
-        მდებარეობა საჭიროა, რომ აპმა დაიმახსოვროს, სად დგას მანქანა, და მგზავრობა ჩაკეტილ ტელეფონზეც ჩაიწეროს. აირჩიეთ „ყოველთვის“. მდებარეობა ტელეფონში რჩება.
+        მდებარეობა საჭიროა, რომ აპმა დაიმახსოვროს მარშრუტი და სად დგას მანქანა, და მგზავრობა ჩაკეტილ ტელეფონზეც ჩაიწეროს. აირჩიეთ „ყოველთვის“. მდებარეობა ტელეფონში რჩება; თუ საიტს მიუთითებთ, იქაც გაიგზავნება.
       </Text>
-      <Button label={`გაჩერების ადგილი: ${settings.parking ? 'ჩართულია' : 'გამორთულია'}`} selected={settings.parking} onPress={() => setParking(!settings.parking)} />
+      <Button label={`მარშრუტი და გაჩერების ადგილი: ${settings.parking ? 'ჩართულია' : 'გამორთულია'}`} selected={settings.parking} onPress={() => setParking(!settings.parking)} />
     </View>
   );
 }

@@ -5,6 +5,7 @@ import { useObdContext } from '../ObdContext';
 export const C = { bg: '#0E1116', card: '#181D25', line: '#2A313C', text: '#F2F4F7', dim: '#9BA5B4', accent: '#4DA3FF', red: '#FF6B61', green: '#4CC38A' };
 
 export const formatTime = (iso: string) => new Date(iso).toLocaleString('ka-GE');
+export const formatClock = (iso: string) => new Date(iso).toLocaleTimeString('ka-GE', { hour: '2-digit', minute: '2-digit' });
 
 /** One tab: a title, the current error if any, and the content. */
 export function Page({ title, children }: { title: string; children: ReactNode }) {

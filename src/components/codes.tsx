@@ -1,10 +1,19 @@
 import { useState } from 'react';
 import { Share, Text, View } from 'react-native';
 import { explainDtc } from '../obd/dtc';
-import type { SavedScan } from '../useObd';
+import type { CodeEvent } from '../codeLog';
+import type { SavedScan } from '../history';
+import { PIDS } from '../obd/pids';
 import { Button, formatTime, s } from './ui';
 
-export function Scan({ scan }: { scan: SavedScan }) {
+/** The app can only know when it looked, not the moment itself. */
+function since({ firstSeen, notSeenAt }: CodeEvent) {
+  if (!notSeenAt) return `აპმა პირველად ნახა: ${formatTime(firstSeen)}. როდის გაჩნდა, უცნობია.`;
+  const close = Date.parse(firstSeen) - Date.parse(notSeenAt) < 10 * 60000;
+  return close ? `გაჩნდა: ${formatTime(firstSeen)}` : `გაჩნდა ამ დროს შორის: ${formatTime(notSeenAt)} და ${formatTime(firstSeen)}`;
+}
+
+export function Scan({ scan, eventOf }: { scan: SavedScan; /** When a code came on, for the latest scan. */ eventOf?: (code: string) => CodeEvent | undefined }) {
   const groups: [string, string[]][] = [
     ['დადასტურებული', scan.stored],
     ['მოლოდინში', scan.pending],
@@ -23,15 +32,25 @@ export function Scan({ scan }: { scan: SavedScan }) {
         {when}
         {scan.checkEngine !== undefined && ` · Check Engine ${scan.checkEngine ? 'ანთია' : 'არ ანთია'}`}
       </Text>
+      {scan.checkEngine && (!!scan.milKm || !!scan.milMinutes) && (
+        <Text style={s.dim}>
+          მანქანის მონაცემით, ნათურა ანთია ბოლო {[scan.milKm !== undefined && `${scan.milKm} კმ`, scan.milMinutes !== undefined && `მუშაობის ${scan.milMinutes} წუთი`].filter(Boolean).join(', ')}.
+        </Text>
+      )}
       {!found.length && <Text style={s.ok}>კოდები არ მოიძებნა</Text>}
       {found.map(([name, codes]) => (
         <View key={name} style={s.group}>
           <Text style={s.dim}>{name}</Text>
           {codes.map((c) => (
-            <Code key={c} code={c} />
+            <Code key={c} code={c} event={codes === scan.stored ? eventOf?.(c) : undefined} />
           ))}
         </View>
       ))}
+      {scan.freezeFrame && (
+        <Text style={s.dim}>
+          {scan.freezeFrame.code} შენახვისას: {PIDS.filter((p) => scan.freezeFrame!.values[p.pid] !== undefined).map((p) => `${p.label} ${Math.round(scan.freezeFrame!.values[p.pid])} ${p.unit}`).join(', ')}
+        </Text>
+      )}
       {found.length > 0 && <Text style={s.dim}>მიზეზები სავარაუდოა. ნაწილის შეცვლამდე შემოწმებაა საჭირო.</Text>}
       <Button label="გაზიარება" onPress={() => Share.share({ message: report }).catch(() => {})} />
     </>
@@ -64,12 +83,13 @@ function reportLines(code: string): string[] {
   return [`${code} – ${title}`, ...(causes.length ? [exact ? '  სავარაუდო მიზეზები:' : '  ამ ჯგუფის ხშირი მიზეზები:', ...causes.map((x) => `  • ${x}`)] : [])];
 }
 
-function Code({ code }: { code: string }) {
+function Code({ code, event }: { code: string; event?: CodeEvent }) {
   const { title, causes, exact } = explainDtc(code);
   return (
     <View style={s.codeBox}>
       <Text style={s.code} selectable>{code}</Text>
       <Text style={s.text}>{title}</Text>
+      {event && <Text style={s.dim}>{since(event)}</Text>}
       {!exact && <Text style={s.dim}>ამ კოდის ზუსტი განმარტება აპში არ არის.{causes.length ? '' : ' მნიშვნელობა მარკაზეა დამოკიდებული: მოძებნეთ კოდი მანქანის მოდელთან ერთად.'}</Text>}
       {causes.length > 0 && <Text style={s.dim}>{exact ? 'სავარაუდო მიზეზები:' : 'ამ ჯგუფის ხშირი მიზეზები:'}</Text>}
       {causes.map((x) => <Text key={x} style={s.text}>• {x}</Text>)}

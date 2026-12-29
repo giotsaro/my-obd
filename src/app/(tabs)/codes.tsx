@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
 import { Text, View } from 'react-native';
+import { findCode } from '../../codeLog';
 import { Clear, OldScan, Scan } from '../../components/codes';
 import { Button, Page, s } from '../../components/ui';
 import { useObdContext } from '../../ObdContext';
@@ -30,7 +31,7 @@ export default function Codes() {
       </View>
       {lastScan && (
         <View style={s.card}>
-          <Scan scan={lastScan} />
+          <Scan scan={lastScan} eventOf={connected && obd.demo ? undefined : (code) => findCode(obd.codeLog, shownVin, code)} />
           {history.filter((x) => x.at !== lastScan.at).map((x) => <OldScan key={x.at} scan={x} />)}
         </View>
       )}

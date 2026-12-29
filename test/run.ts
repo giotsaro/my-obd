@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import net from 'node:net';
 import { test } from 'node:test';
+import { doCommands, tellSite, type Tries } from '../src/commands';
+import { noteCodes, type CodeLog } from '../src/codeLog';
 import { readCar, waitForCar, type DriveHooks } from '../src/drive';
 import { explainDtc } from '../src/obd/dtc';
 import { Elm327 } from '../src/obd/elm327';
@@ -9,8 +12,10 @@ import { createBleTransport, looksLikeAdapter, NotElmError } from '../src/obd/ga
 import { CLONE_GATT, createSimulatedLink, RN4020_GATT } from '../src/obd/gatt-simulator';
 import { decodeDtc, parseDtcs, parseMessages, parseProtocol, parseVin, throwIfError } from '../src/obd/protocol';
 import { ElmSimulator } from '../src/obd/simulator';
+import { checkSite, parseAddress, unsent, upload, type Item, type Sent } from '../src/upload';
 import { warnings } from '../src/warnings';
 import type { Transport } from '../src/obd/transport';
+import { clearOnRequest, type ClearCommand } from '../src/remoteClear';
 import { putTrip, TripRecorder } from '../src/trip';
 import { lookUpVehicle, parseVehicle, vehicleName } from '../src/vehicle';
 
@@ -103,7 +108,7 @@ test('full session over TCP', async () => {
   assert.equal(await elm.voltage(), 14.1);
   assert.equal((await elm.readFuel(60))?.per, '100km');
   assert.equal((await elm.readFuel(0))?.per, 'hour');
-  assert.deepEqual(await elm.scan(), { stored: ['P0420', 'P0171'], pending: ['P0302'], permanent: [], checkEngine: true });
+  assert.deepEqual(await elm.scan(), { stored: ['P0420', 'P0171'], pending: ['P0302'], permanent: [], checkEngine: true, milKm: 120, milMinutes: 150 });
   await elm.clearDtcs();
   assert.deepEqual((await elm.scan()).stored, []);
   elm.close();
@@ -287,7 +292,7 @@ test('notices that the car was switched off, and finds it again', async () => {
   sim.ignition = true;
   assert.equal(await waitForCar(elm, { active: () => true, takeWish: () => false }, FAST), true);
   let rounds = 0;
-  assert.equal(await readCar(elm, hooks({ active: () => rounds < 2, speedOnly: () => true, onRound: () => rounds++ }), FAST), 'closed');
+  assert.equal(await readCar(elm, hooks({ active: () => rounds < 2, speedOnly: () => true, onRound: () => { rounds++; } }), FAST), 'closed');
 });
 
 test('adds up a trip', () => {
@@ -326,4 +331,220 @@ test('warns about a weak battery and little fuel', () => {
   assert.deepEqual(warnings(14.1, 60), []);
   assert.equal(warnings(11.8, 10).length, 2);
   assert.deepEqual(warnings(undefined, undefined), []);
+});
+
+test('notes the way and the longer stops', () => {
+  const start = Date.parse('2026-01-01T10:00:00Z');
+  const r = new TripRecorder('V');
+  let latitude = 41.7;
+  const go = (from: number, to: number, speed: number) => {
+    for (let s = from; s < to; s += 2) {
+      latitude += (speed / 3.6) * 2 / 111195;
+      r.add({ at: start + s * 1000, speed }, { latitude, longitude: 44.8 });
+    }
+  };
+  go(0, 100, 36);
+  go(100, 160, 0); // a traffic light
+  go(160, 260, 36);
+  const stoppedAt = latitude;
+  go(260, 460, 0);
+  go(460, 500, 36);
+  assert.equal(r.trip!.stops!.length, 1);
+  assert.ok(Math.abs(r.trip!.stops![0].latitude! - stoppedAt) < 1e-6);
+  assert.equal(r.trip!.stops![0].at, '2026-01-01T10:04:20.000Z');
+  assert.ok(Math.abs(r.trip!.movingSeconds! - 238) <= 4);
+  // 2.4 km at a point each 50 to 60 m, none while standing.
+  assert.ok(r.route.length > 35 && r.route.length < 50, String(r.route.length));
+
+  const next = new TripRecorder('V', r.trip, r.route);
+  next.add({ at: start + 700000, speed: 20 }, { latitude: latitude + 0.01, longitude: 44.8 });
+  assert.equal(next.route.length, r.route.length + 1);
+  assert.equal(next.trip!.stops!.length, 2);
+});
+
+/** The site's upload API, version 1, as far as the app sees it. */
+async function site(refuse: (id: string) => boolean = () => false) {
+  const requests: any[] = [];
+  let status = 200;
+  const server = http.createServer((q, r) => {
+    let body = '';
+    q.on('data', (d) => (body += d)).on('end', () => {
+      const end = (s: number, x: object) => r.writeHead(s, { 'Content-Type': 'application/json' }).end(JSON.stringify(x));
+      if (q.headers.authorization !== 'Bearer 0123456789abcdef') return end(401, {});
+      if (q.url === '/api/ping') return end(200, { ok: true, version: 1 });
+      if (status !== 200) return end(status, {});
+      const data = JSON.parse(body);
+      requests.push(data);
+      const saved: Record<string, string[]> = {};
+      const errors: object[] = [];
+      for (const [list, all] of Object.entries<any[]>(data)) {
+        if (!Array.isArray(all)) continue;
+        all.forEach((x, index) => {
+          const id = x.id ?? x.at ?? x.vin;
+          if (refuse(id)) errors.push({ list, index, id, error: 'km' });
+          else (saved[list] ??= []).push(id);
+        });
+      }
+      end(200, { saved, errors });
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const address = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+  return { at: { address, key: '0123456789abcdef' }, requests, setStatus: (s: number) => (status = s), close: () => server.close() };
+}
+const item = (id: string, size = 10, mark = '1'): Item => ({ list: 'trips', id, key: id, mark, body: async () => ({ id, pad: 'x'.repeat(size) }) });
+
+test('uploads in small requests, each thing once', async () => {
+  const s = await site((id) => id === 't3');
+  const items = [...Array(45)].map((_, i) => item(`t${i}`));
+  let kept: Sent = {};
+  const r = await upload(s.at, items, {}, (x) => (kept = x));
+  assert.equal(r.error, undefined);
+  assert.equal(r.refused, 1);
+  assert.deepEqual(s.requests.map((q) => q.trips.length), [20, 20, 5]);
+  assert.equal(unsent(items, kept).length, 0, 'a refused trip is not sent again unchanged');
+  // The trip went on after a short stop: only that one is sent again.
+  items[7] = item('t7', 10, '2');
+  await upload(s.at, items, kept, () => {});
+  assert.deepEqual(s.requests[3].trips.map((t: any) => t.id), ['t7']);
+  s.close();
+});
+
+test('splits large uploads and carries on after a failure', async () => {
+  const s = await site();
+  const items = [item('a', 300000), item('b', 300000), item('c', 600000), item('d')];
+  s.setStatus(503);
+  assert.equal((await upload(s.at, items, {}, () => {})).error, 'SERVER');
+  s.setStatus(200);
+  assert.equal((await upload(s.at, items, {}, () => {})).error, undefined);
+  assert.deepEqual(s.requests.map((q) => q.trips.map((t: any) => t.id)), [['a'], ['b'], ['c'], ['d']]);
+  s.close();
+  assert.equal((await upload(s.at, items, {}, () => {})).error, 'OFFLINE');
+});
+
+test('checks the address and key of the site', async () => {
+  const s = await site();
+  assert.equal(await checkSite(s.at), undefined);
+  assert.equal(await checkSite({ ...s.at, key: 'wrong' }), 'KEY');
+  s.close();
+  assert.equal(parseAddress(' my.site.dev/ '), 'https://my.site.dev');
+  assert.equal(parseAddress('http://my.site.dev'), undefined, 'the key must not travel unencrypted');
+  assert.equal(parseAddress('nonsense'), undefined);
+});
+
+async function clearing(change: { command?: Partial<ClearCommand>; prepare?: (sim: ElmSimulator) => void; reply?: (cmd: string) => string | undefined }) {
+  const { sim, asked, elm } = await car();
+  sim.engine = false;
+  change.prepare?.(sim);
+  const plain = sim.reply.bind(sim);
+  sim.reply = (cmd) => change.reply?.(cmd) ?? plain(cmd);
+  await elm.openCar();
+  const command: ClearCommand = {
+    id: '1', type: 'clear', vin: 'DEMO0000000000001', codes: ['P0420', 'P0171'],
+    deadline: Date.now() + 60000, ...change.command,
+  };
+  let kept = 0;
+  const answer = await clearOnRequest(elm, command, async () => {
+    assert.ok(!asked.includes('04'), 'cleared before the codes were kept');
+    kept++;
+  }, 0);
+  return { answer, cleared: asked.includes('04'), kept };
+}
+
+test('clears on request when the car is on and not started', async () => {
+  const { answer, kept } = await clearing({});
+  assert.equal(answer.status, 'done');
+  assert.equal(kept, 1);
+  assert.deepEqual(answer.before!.stored, ['P0420', 'P0171']);
+  assert.deepEqual(answer.after!.stored, []);
+  assert.deepEqual(answer.freezeFrame, { code: 'P0420', values: { 0x0c: 2000, 0x05: 90 } });
+});
+
+test('refuses to clear on request whenever in doubt', async () => {
+  const cases: [string, Parameters<typeof clearing>[0]][] = [
+    ['running', { prepare: (s) => (s.engine = true) }],
+    // A hybrid that is ready to drive: everything reads zero, but its battery is being charged.
+    ['unconfirmed', { reply: (c) => (c === 'ATRV' ? '13.3V\r\r>' : undefined) }],
+    // It has been started since the ignition was switched on.
+    ['unconfirmed', { reply: (c) => (c === '011F' ? '7E804411F0010000000\r\r>' : undefined) }],
+    ['unconfirmed', { reply: (c) => (c === '010C' ? 'NO DATA\r\r>' : undefined) }],
+    ['new_codes', { command: { codes: ['P0420'] } }],
+    ['wrong_car', { command: { vin: 'OTHER' } }],
+    ['expired', { command: { deadline: Date.now() - 1 } }],
+    ['expired', { command: { deadline: NaN } }],
+  ];
+  for (const [reason, change] of cases) {
+    const { answer, cleared } = await clearing(change);
+    assert.deepEqual([answer.status, answer.reason, cleared], ['refused', reason, false]);
+  }
+  const no = await clearing({ reply: (c) => (c === '04' ? '7E8037F042200000000\r\r>' : undefined) });
+  assert.deepEqual([no.answer.status, no.answer.reason], ['failed', 'car_refused']);
+});
+
+test('notes when a code came on and went away', () => {
+  let log: CodeLog = { events: [], checked: {} };
+  const scan = (at: string, stored: string[], vin = 'V') => (log = noteCodes(log, { at, vin, stored, pending: [] }));
+  scan('1', ['P0420']);
+  assert.equal(log.events[0].notSeenAt, undefined, 'nobody knows how old the first ones are');
+  scan('2', ['P0420']);
+  scan('2b', ['P0001'], 'OTHER');
+  scan('3', ['P0420', 'P0171']);
+  assert.deepEqual(log.events[0], { vin: 'V', code: 'P0171', firstSeen: '3', notSeenAt: '2', updated: '3' });
+  scan('4', []);
+  scan('5', ['P0171']);
+  assert.equal(log.events.filter((e) => e.code === 'P0171').length, 2);
+  assert.equal(log.events.find((e) => e.code === 'P0420')!.goneAt, '4');
+});
+
+test('does what the site asks once, and answers later if it cannot now', async () => {
+  let open: object[] = [{ id: 'a', type: 'clear', vin: 'V', codes: ['P0420'], expiresInSeconds: 300 }];
+  let status = 200;
+  const posts: string[] = [];
+  const server = http.createServer((q, r) => {
+    q.resume().on('end', () => {
+      if (q.method === 'POST' && status === 200) posts.push(q.url!);
+      r.writeHead(q.method === 'POST' ? status : 200).end(JSON.stringify({ commands: open }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const site = { address: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`, key: 'k' };
+  let tries: Tries = {};
+  let ran = 0;
+  let woken = 0;
+  let asleep = true;
+  let full = false;
+  const c = {
+    site, tries: () => tries, wake: () => void woken++,
+    save: async (t: Tries) => {
+      if (full) throw new Error('disk full');
+      tries = t;
+    },
+    run: () => asleep ? undefined : async (x: ClearCommand) => {
+      assert.ok(tries[x.id], 'begun before it was written down');
+      assert.ok(x.deadline > Date.now() + 200000 && x.deadline <= Date.now() + 300000);
+      ran++;
+      return { status: 'done' as const, at: 'now' };
+    },
+  };
+  await doCommands(c);
+  assert.deepEqual([ran, woken, tries], [0, 1, {}], 'a sleeping car leaves the request open');
+  asleep = false;
+  full = true;
+  await assert.rejects(doCommands(c));
+  assert.equal(ran, 0);
+  full = false;
+  status = 503;
+  await doCommands(c);
+  await doCommands(c);
+  assert.deepEqual([ran, posts.length], [1, 0]);
+  status = 200;
+  await tellSite(c);
+  await doCommands(c);
+  assert.deepEqual([ran, posts], [1, ['/api/commands/a']]);
+  // The app was closed in the middle of this one: nobody knows how it ended, so it is not repeated.
+  open = [{ id: 'b', type: 'clear', vin: 'V', codes: [], expiresInSeconds: 300 }];
+  tries = { b: {} };
+  await doCommands(c);
+  assert.deepEqual([ran, tries.b.answer!.reason, posts.length], [1, 'no_answer', 2]);
+  server.close();
 });

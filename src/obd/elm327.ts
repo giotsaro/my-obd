@@ -12,10 +12,10 @@ import {
   type FuelSource,
   type FuelUse,
 } from './fuel';
-import type { Pid } from './pids';
-import { PIDS } from './pids';
+import { PIDS, RPM_PID, SPEED_PID, type Pid } from './pids';
 import {
   ObdError,
+  decodeDtc,
   parseDtcs,
   parseMessages,
   parseProtocol,
@@ -33,13 +33,23 @@ export type ScanResult = {
   /** undefined when the car does not support reading them. */
   permanent?: string[];
   checkEngine?: boolean;
+  /** How far the car went, and for how many minutes its engine ran, with the warning light on. */
+  milKm?: number;
+  milMinutes?: number;
 };
+/** What the car measured when it stored `code`: values by PID. */
+export type FreezeFrame = { code: string; values: Record<number, number> };
 
 const hex2 = (n: number) => n.toString(16).toUpperCase().padStart(2, '0');
 const COMMAND_TIMEOUT_MS = 6000;
 /** The first request makes the adapter try every protocol, which is slow. */
 const SEARCH_TIMEOUT_MS = 30000;
 const RECOVERY_TIMEOUT_MS = 2000;
+const RUN_TIME = 0x1f;
+const MIL_KM = 0x21;
+const MIL_MINUTES = 0x4d;
+/** A hybrid that is ready to drive keeps its 12 V battery at or above this (Kia Niro: 12.8 to 15.1 V). */
+const READY_VOLTS = 12.8;
 
 export class Elm327 {
   onDisconnect: (reason?: string) => void = () => {};
@@ -50,6 +60,7 @@ export class Elm327 {
   fuelSource?: FuelSource;
 
   private hasLambda = false;
+  private supported = new Set<number>();
 
   private protocol: Protocol = { can: false, headerChars: 0 };
   private buffer = '';
@@ -151,13 +162,58 @@ export class Elm327 {
     if (!stored) throw new ObdError('NO_DATA');
     const pending = (await this.dtcs(0x07)) ?? [];
     const permanent = await this.dtcs(0x0a);
-    const status = (await this.optional('0101')).filter(({ data }) => data[0] === 0x41 && data[1] === 0x01 && data.length >= 3);
     return {
       stored,
       pending,
       permanent,
-      checkEngine: status.length ? status.some(({ data }) => (data[2] & 0x80) !== 0) : undefined,
+      checkEngine: (await this.warningLight())?.on,
+      ...(await this.sinceWarning()),
     };
+  }
+
+  /** The state of the check engine light and the number of confirmed codes. Much quicker than a scan. */
+  async warningLight(): Promise<{ on: boolean; codes: number } | undefined> {
+    const status = (await this.optional('0101')).filter(({ data }) => data[0] === 0x41 && data[1] === 0x01 && data.length >= 3);
+    if (!status.length) return undefined;
+    return { on: status.some(({ data }) => (data[2] & 0x80) !== 0), codes: status.reduce((n, { data }) => n + (data[2] & 0x7f), 0) };
+  }
+
+  private async sinceWarning(): Promise<Pick<ScanResult, 'milKm' | 'milMinutes'>> {
+    const word = async (pid: number) => {
+      const b = this.supported.has(pid) ? await this.live(pid, 2) : undefined;
+      return b && b[0] * 256 + b[1];
+    };
+    const [milKm, milMinutes] = [await word(MIL_KM), await word(MIL_MINUTES)];
+    return { ...(milKm !== undefined && { milKm }), ...(milMinutes !== undefined && { milMinutes }) };
+  }
+
+  /** undefined when the car keeps none. */
+  async freezeFrame(): Promise<FreezeFrame | undefined> {
+    const frame = async (pid: number, bytes: number) =>
+      (await this.optional('02' + hex2(pid) + '00')).find(({ data }) => data[0] === 0x42 && data[1] === pid && data.length >= 3 + bytes)?.data.slice(3);
+    const dtc = await frame(0x02, 2);
+    if (!dtc || (!dtc[0] && !dtc[1])) return undefined;
+    const values: Record<number, number> = {};
+    for (const p of this.pids) {
+      const b = await frame(p.pid, p.bytes);
+      if (b) values[p.pid] = p.decode(b);
+    }
+    return { code: decodeDtc(dtc[0], dtc[1]), values };
+  }
+
+  /**
+   * Whether the ignition is on without the car having been started. A hybrid's engine
+   * also stands still while it is ready to drive, and its run time may stay at zero
+   * until it moves (SAE J1979), so the battery must show that nothing is charging it.
+   */
+  async engine(): Promise<'off' | 'running' | 'unknown'> {
+    const rpm = await this.live(RPM_PID, 2);
+    const speed = await this.live(SPEED_PID, 1);
+    if (rpm?.some((b) => b > 0) || speed?.some((b) => b > 0)) return 'running';
+    const runTime = this.supported.has(RUN_TIME) ? await this.live(RUN_TIME, 2) : undefined;
+    const volts = await this.voltage();
+    if (!rpm || !speed || !runTime || volts === undefined) return 'unknown';
+    return runTime.every((b) => b === 0) && volts < READY_VOLTS ? 'off' : 'unknown';
   }
 
   async clearDtcs(): Promise<void> {
@@ -190,6 +246,7 @@ export class Elm327 {
       const messages = base === 0 ? await this.request('0100') : await this.optional('01' + hex2(base));
       parseSupported(messages, base).forEach((p) => supported.add(p));
     }
+    this.supported = supported;
     this.pids = PIDS.filter((p) => supported.has(p.pid));
     const fuelType = supported.has(FUEL_TYPE) ? (await this.live(FUEL_TYPE, 1))?.[0] : undefined;
     this.fuelSource = chooseFuelSource(supported, fuelType);

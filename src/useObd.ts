@@ -2,15 +2,20 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { readCar, waitForCar } from './drive';
+import { noteCodes, type CodeLog } from './codeLog';
 import { Elm327, type ScanResult } from './obd/elm327';
 import type { FuelUse } from './obd/fuel';
-import type { Pid } from './obd/pids';
+import { RPM_PID, SPEED_PID, type Pid } from './obd/pids';
 import { ObdError } from './obd/protocol';
 import { createDemoTransport } from './obd/simulator';
 import { createBleLink, stopBleScan } from './obd/ble';
 import { createBleTransport, NotElmError } from './obd/gatt';
 import { createTcpTransport } from './obd/tcp';
-import { allowParking, startFollowing, stopFollowing, type Place } from './parking';
+import { addReading, CODES_KEY, PARKED_KEY, SCANS_KEY, type ParkedCar, type SavedReading, type SavedScan } from './history';
+import { allowParking, startFollowing, stopFollowing } from './parking';
+import { SETTLE_MS, type ClearAnswer } from './remoteClear';
+import { useRemote } from './useRemote';
+import { useSite } from './useSite';
 import { useTrips } from './useTrips';
 
 type Ble = { id: string; name?: string };
@@ -26,24 +31,26 @@ export type Settings = {
   known?: 'wifi' | Ble;
   /** Remember where the car was left. */
   parking: boolean;
+  /** Let the site clear trouble codes. */
+  remoteClear: boolean;
 };
 export type Target = 'demo' | 'wifi' | Ble;
-export type SavedScan = ScanResult & { at: string; vin?: string };
 /** What was read from the last real car, kept for after the link is gone. */
-export type SavedCar = { at: string; vin?: string; adapter: string; voltage?: number; values: Record<number, number>; fuel?: FuelUse };
+export type SavedCar = SavedReading & { adapter: string };
 /**
  * waiting: looking for the known adapter without being asked.
  * asleep: the adapter is connected, the car is switched off.
  */
 type Status = 'idle' | 'waiting' | 'connecting' | 'asleep' | 'connected';
 
-const DEFAULTS: Settings = { link: 'wifi', host: '192.168.0.10', port: '35000', auto: true, parking: false };
+const DEFAULTS: Settings = { link: 'wifi', host: '192.168.0.10', port: '35000', auto: true, parking: false, remoteClear: false };
 const SETTINGS_KEY = 'settings';
-const SCANS_KEY = 'scans';
 const CAR_KEY = 'lastCar';
 const SAVE_EVERY_MS = 5000;
 const MAX_SCANS = 50;
-const PARKED_KEY = 'parked';
+/** How often a drive looks for new codes: a quick question about the warning light, and a full check. */
+const LIGHT_EVERY_MS = 60000;
+const SCAN_EVERY_MS = 5 * 60000;
 /** Soon enough that iOS has not paused the app yet: from then on it waits for a Bluetooth adapter by itself. */
 const FIRST_RETRY_MS = 1000;
 const RETRY_MS = 5000;
@@ -93,15 +100,26 @@ export function useObd() {
   const [scans, setScans] = useState<SavedScan[]>([]);
   const [scan, setScan] = useState<SavedScan>();
   const [lastCar, setLastCar] = useState<SavedCar>();
-  const [parked, setParked] = useState<Place>();
-  const [busy, setBusy] = useState<'scan' | 'clear'>();
-  const { trips, begin: beginTrip, add: addToTrip, end: endTrip } = useTrips();
+  const [parked, setParked] = useState<ParkedCar>();
+  const [codeLog, setCodeLog] = useState<CodeLog>({ events: [], checked: {} });
+  const [remoteAnswer, setRemoteAnswer] = useState<ClearAnswer>();
+  const [busy, setBusyState] = useState<'scan' | 'clear'>();
+  const { trips, begin: beginTrip, add: addToTrip, end: endTrip, current: currentTrip } = useTrips();
+  const site = useSite(currentTrip);
 
   const elm = useRef<Elm327>(undefined);
   const speedOnly = useRef(false);
   // A connection outlives many renders, so it reads these instead of the state of the render it began in.
   const settingsNow = useRef(DEFAULTS);
   const scansNow = useRef<SavedScan[]>([]);
+  const codesNow = useRef<CodeLog>({ events: [], checked: {} });
+  const busyNow = useRef<'scan' | 'clear'>(undefined);
+  /** The car being read now, for the site. */
+  const live = useRef<{ e: Elm327; seen: SavedCar }>(undefined);
+  const setBusy = (b?: 'scan' | 'clear') => {
+    busyNow.current = b;
+    setBusyState(b);
+  };
   /** Set by "disconnect": the app must not reconnect against the person's wish. */
   const paused = useRef(false);
   const wish = useRef(false);
@@ -113,10 +131,20 @@ export function useObd() {
     if (store) AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next)).catch(() => {});
   }, []);
 
-  const storeScan = (result: SavedScan) => {
+  /** Every check counts here, also one that found nothing new: it narrows down when the next code comes on. */
+  const noteScan = (result: SavedScan) => {
+    codesNow.current = noteCodes(codesNow.current, result);
+    setCodeLog(codesNow.current);
+    AsyncStorage.setItem(CODES_KEY, JSON.stringify(codesNow.current)).catch(() => {});
+  };
+
+  /** Rejects if the phone could not save it. */
+  const storeScan = async (result: SavedScan) => {
+    noteScan(result);
     scansNow.current = [result, ...scansNow.current].slice(0, MAX_SCANS);
     setScans(scansNow.current);
-    AsyncStorage.setItem(SCANS_KEY, JSON.stringify(scansNow.current)).catch(() => {});
+    await AsyncStorage.setItem(SCANS_KEY, JSON.stringify(scansNow.current));
+    site.send();
   };
 
   const saveCar = (c: SavedCar) => {
@@ -131,19 +159,53 @@ export function useObd() {
 
   /** Checks for trouble codes without being asked. Only a change is worth a line in the history. */
   const checkHealth = async (e: Elm327, isDemo: boolean) => {
+    if (busyNow.current) return;
     setBusy('scan');
     try {
       const result: SavedScan = { ...(await e.scan()), at: new Date().toISOString(), vin: e.vin };
       if (elm.current !== e) return;
       setScan(result);
       const before = scansNow.current.find((x) => x.vin === e.vin);
-      if (!isDemo && (!before || codesOf(before) !== codesOf(result))) storeScan(result);
+      if (isDemo) return;
+      if (!before || codesOf(before) !== codesOf(result)) await storeScan(result).catch(() => {});
+      else noteScan(result);
     } catch {
       // The person can still read them by hand, and sees the error then.
     } finally {
       setBusy(undefined);
     }
   };
+
+  const remote = useRemote({
+    access: site.access,
+    // Not in demo mode, and only while the adapter is connected.
+    online: !demo && !!site.address && (status === 'connected' || status === 'asleep'),
+    allowed: () => settingsNow.current.remoteClear,
+    asleep: () => !!elm.current && !live.current,
+    wake: () => {
+      wish.current = true;
+    },
+    car: () => live.current && { e: live.current.e, reading: live.current.seen, rpm: live.current.seen.values[RPM_PID], speed: live.current.seen.values[SPEED_PID] },
+    exclusive: async (work) => {
+      while (busyNow.current) await new Promise((r) => setTimeout(r, 300));
+      setBusy('clear');
+      try {
+        return await work();
+      } finally {
+        setBusy(undefined);
+      }
+    },
+    keep: storeScan,
+    onAnswer: async (answer, vin) => {
+      setRemoteAnswer(answer);
+      if (answer.after) {
+        const result: SavedScan = { ...answer.after, at: answer.at, vin };
+        setScan(result);
+        await storeScan(result).catch(() => {});
+      }
+      site.send();
+    },
+  });
 
   /** From the moment the car answers until it is switched off or the link ends. */
   const useCar = async (e: Elm327, isDemo: boolean): Promise<'off' | 'closed'> => {
@@ -165,6 +227,13 @@ export function useObd() {
       if (follow) await startFollowing().catch(() => {});
     }
     await checkHealth(e, isDemo);
+    let scannedAt = Date.now();
+    let lightAt = scannedAt;
+    let light = JSON.stringify(await e.warningLight().catch(() => undefined));
+    if (!isDemo && active()) {
+      live.current = { e, seen };
+      remote.check();
+    }
 
     const why = await readCar(e, {
       active,
@@ -185,25 +254,38 @@ export function useObd() {
         if (v !== undefined) seen.voltage = v;
         setVoltage(v);
       },
-      onSample: (x) => !isDemo && addToTrip(x),
-      onRound: () => {
-        if (Date.now() - savedAt < SAVE_EVERY_MS) return;
+      onSample: (x) => !isDemo && addToTrip(x, follow),
+      onRound: async () => {
+        if (Date.now() - lightAt >= LIGHT_EVERY_MS) {
+          lightAt = Date.now();
+          const now = JSON.stringify(await e.warningLight().catch(() => undefined));
+          if (now !== light || lightAt - scannedAt >= SCAN_EVERY_MS) {
+            light = now;
+            scannedAt = lightAt;
+            await checkHealth(e, isDemo);
+          }
+        }
+        if (!active() || Date.now() - savedAt < SAVE_EVERY_MS) return;
         save();
         savedAt = Date.now();
       },
     });
 
+    if (live.current?.e === e) live.current = undefined;
     if (!isDemo) {
       endTrip();
       if (follow) {
         const place = await stopFollowing().catch(() => undefined);
         if (place) {
-          setParked(place);
-          AsyncStorage.setItem(PARKED_KEY, JSON.stringify(place)).catch(() => {});
+          const here = { ...place, vin: e.vin };
+          setParked(here);
+          AsyncStorage.setItem(PARKED_KEY, JSON.stringify(here)).catch(() => {});
         }
       }
       // Unless another car is being connected already, keep the very last readings.
       if (!elm.current || active()) save();
+      if (Object.keys(seen.values).length) await addReading(seen).catch(() => {});
+      site.send();
     }
     return why;
   };
@@ -329,6 +411,10 @@ export function useObd() {
           scansNow.current = v;
           setScans(v);
         }),
+        read<CodeLog>(CODES_KEY, (v) => {
+          codesNow.current = v;
+          setCodeLog(v);
+        }),
         read(CAR_KEY, setLastCar),
         read(PARKED_KEY, setParked),
       ]);
@@ -369,6 +455,11 @@ export function useObd() {
     setSettings({ ...settingsNow.current, parking }, true);
   };
 
+  const setRemoteClear = (remoteClear: boolean) => {
+    setSettings({ ...settingsNow.current, remoteClear }, true);
+    if (remoteClear) remote.check();
+  };
+
   /** Asks a car that seems switched off right now. */
   const tryCar = () => {
     wish.current = true;
@@ -376,14 +467,24 @@ export function useObd() {
 
   const act = async (kind: 'scan' | 'clear') => {
     const e = elm.current;
-    if (!e || busy) return;
+    if (!e || busyNow.current) return;
     setBusy(kind);
     setError(undefined);
     try {
-      if (kind === 'clear') await e.clearDtcs();
+      if (kind === 'clear') {
+        // The person is at the car and sees its state, so only a certain "running" stops this.
+        if ((await e.engine()) === 'running') {
+          setError('ძრავი მუშაობს ან მანქანა მოძრაობს. გამორთეთ, დატოვეთ მხოლოდ ანთება და სცადეთ თავიდან.');
+          return;
+        }
+        const before: SavedScan = { ...(await e.scan()), at: new Date().toISOString(), vin: e.vin, freezeFrame: await e.freezeFrame() };
+        if (!demo) await storeScan(before).catch(() => {});
+        await e.clearDtcs();
+        await new Promise((r) => setTimeout(r, SETTLE_MS));
+      }
       const result: SavedScan = { ...(await e.scan()), at: new Date().toISOString(), vin: e.vin };
       setScan(result);
-      if (!demo) storeScan(result);
+      if (!demo) await storeScan(result).catch(() => {});
     } catch (err) {
       if (elm.current === e) setError(explain(err, settingsNow.current.link === 'ble'));
     } finally {
@@ -392,7 +493,7 @@ export function useObd() {
   };
 
   return {
-    settings, setSettings, setAuto, setParking, status, demo, error, report, car, values, fuel, voltage, scan, scans, lastCar, trips, parked, busy,
-    connect, disconnect, tryCar, act, setSpeedOnly,
+    settings, setSettings, setAuto, setParking, status, demo, error, report, car, values, fuel, voltage, scan, scans, lastCar, trips, parked, site, busy,
+    codeLog, remoteAnswer, setRemoteClear, connect, disconnect, tryCar, act, setSpeedOnly,
   };
 }
