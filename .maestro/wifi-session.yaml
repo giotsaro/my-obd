@@ -1,0 +1,21 @@
+# Connects to test/adapter-server.ts running on the same Mac as the simulator.
+appId: com.myobd.app
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "დაკავშირება"
+    timeout: 60000
+- tapOn: "192.168.0.10"
+- eraseText: 20
+- inputText: "127.0.0.1"
+- tapOn: "ჩემი OBD"
+- tapOn: "დაკავშირება"
+- extendedWaitUntil:
+    visible: "დაკავშირებულია"
+    timeout: 40000
+- scrollUntilVisible:
+    element: "კოდების წაკითხვა"
+- tapOn: "კოდების წაკითხვა"
+- scrollUntilVisible:
+    element: "P0420"

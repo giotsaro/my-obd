@@ -1,0 +1,41 @@
+# Runs the app in an iPhone simulator against a simulated adapter over real TCP.
+name: iOS smoke test
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: npx expo prebuild --platform ios
+      - name: Build for the simulator
+        run: |
+          cd ios
+          WORKSPACE=$(ls -d *.xcworkspace)
+          xcodebuild -workspace "$WORKSPACE" -scheme "${WORKSPACE%.xcworkspace}" -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Install Maestro
+        run: curl -fsSL https://get.maestro.mobile.dev | bash
+      - name: Start a simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID"
+          xcrun simctl install "$UDID" ios/build/Build/Products/Release-iphonesimulator/*.app
+      - name: Connect and read codes
+        run: |
+          npx tsx test/adapter-server.ts &
+          set -o pipefail
+          ~/.maestro/bin/maestro test --debug-output debug .maestro/wifi-session.yaml 2>&1 | tee maestro.log || {
+            tail -c 3000 maestro.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=maestro::/'
+            exit 1
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: smoke-debug, path: debug, if-no-files-found: ignore }
