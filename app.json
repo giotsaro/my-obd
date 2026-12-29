@@ -1,13 +1,18 @@
 {
   "expo": {
-    "name": "obd-app",
-    "slug": "obd-app",
+    "name": "ჩემი OBD",
+    "slug": "my-obd",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.myobd.app",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "აპი ადგილობრივი ქსელით უკავშირდება მანქანაში შეერთებულ Wi-Fi OBD ადაპტერს.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -16,10 +21,12 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.myobd.app"
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "backgroundColor": "#0E1116"
   }
 }

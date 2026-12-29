@@ -1,20 +1,231 @@
+import { useKeepAwake } from 'expo-keep-awake';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { describeDtc } from './src/obd/dtc';
+import { useObd, type SavedScan } from './src/useObd';
+
+const C = { bg: '#0E1116', card: '#181D25', line: '#2A313C', text: '#F2F4F7', dim: '#9BA5B4', accent: '#4DA3FF', red: '#FF6B61', green: '#4CC38A' };
+const INTERNET_TEST_URL = 'https://www.apple.com/library/test/success.html';
+const INTERNET_TIMEOUT_MS = 6000;
 
 export default function App() {
   return (
-    <View style={styles.container}>
-      <Text>Open up App.tsx to start working on your app!</Text>
-      <StatusBar style="auto" />
+    <SafeAreaProvider>
+      <StatusBar style="light" />
+      <SafeAreaView style={s.screen}>
+        <Main />
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+function Main() {
+  const obd = useObd();
+  const connected = obd.status === 'connected';
+  const lastScan = obd.scan ?? (obd.demo && connected ? undefined : obd.scans[0]);
+
+  return (
+    <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      <Text style={s.title}>ჩემი OBD</Text>
+      {obd.error && <Text style={s.error} accessibilityRole="alert">{obd.error}</Text>}
+
+      {connected ? (
+        <>
+          <KeepAwake />
+          <View style={s.card}>
+            <Text style={s.ok}>{obd.demo ? 'დემო რეჟიმი: მონაცემები გამოგონილია' : 'დაკავშირებულია'}</Text>
+            <Text style={s.dim} selectable>VIN: {obd.car?.vin ?? 'მანქანა არ გასცემს'}</Text>
+            <Text style={s.dim}>{obd.car?.adapter} · აკუმულატორი {obd.voltage?.toFixed(1) ?? '–'} V</Text>
+            <Button label="გათიშვა" onPress={obd.disconnect} />
+          </View>
+          <View style={s.grid}>
+            {obd.car?.pids.map((p) => (
+              <View key={p.pid} style={s.tile}>
+                <Text style={s.dim}>{p.label}</Text>
+                <Text style={s.value}>
+                  {obd.values[p.pid]?.toFixed(p.digits) ?? '–'} <Text style={s.unit}>{p.unit}</Text>
+                </Text>
+              </View>
+            ))}
+          </View>
+        </>
+      ) : (
+        <Connect obd={obd} />
+      )}
+
+      {(connected || lastScan) && (
+        <View style={s.card}>
+          <Text style={s.heading}>შეცდომის კოდები</Text>
+          {connected && (
+            <Button primary label={obd.busy === 'scan' ? 'იკითხება…' : 'კოდების წაკითხვა'} disabled={!!obd.busy} onPress={() => obd.act('scan')} />
+          )}
+          {lastScan && <Scan scan={lastScan} />}
+          {connected && obd.scan && obd.scan.stored.length + obd.scan.pending.length > 0 && (
+            <Clear busy={!!obd.busy} onConfirm={() => obd.act('clear')} />
+          )}
+        </View>
+      )}
+      <Internet />
+    </ScrollView>
+  );
+}
+
+function KeepAwake() {
+  useKeepAwake();
+  return null;
+}
+
+function Connect({ obd }: { obd: ReturnType<typeof useObd> }) {
+  const { settings, setSettings } = obd;
+  if (obd.status === 'connecting') {
+    return (
+      <View style={s.card}>
+        <ActivityIndicator color={C.accent} />
+        <Text style={s.dim}>უკავშირდება… პირველ ჯერზე შეიძლება ნახევარი წუთი დასჭირდეს.</Text>
+        <Button label="გაუქმება" onPress={obd.disconnect} />
+      </View>
+    );
+  }
+  return (
+    <View style={s.card}>
+      <Text style={s.text}>1. შეაერთეთ ადაპტერი და ჩართეთ ანთება.</Text>
+      <Text style={s.text}>2. iPhone-ის პარამეტრებში აირჩიეთ ადაპტერის Wi-Fi.</Text>
+      <Text style={s.text}>3. დაბრუნდით აქ და დააჭირეთ „დაკავშირებას“.</Text>
+      <View style={s.row}>
+        <View style={s.host}>
+          <Text style={s.dim}>IP მისამართი</Text>
+          <TextInput style={s.input} value={settings.host} onChangeText={(host) => setSettings({ ...settings, host })} accessibilityLabel="IP მისამართი" autoCapitalize="none" autoCorrect={false} keyboardType="numbers-and-punctuation" />
+        </View>
+        <View style={s.port}>
+          <Text style={s.dim}>პორტი</Text>
+          <TextInput style={s.input} value={settings.port} onChangeText={(port) => setSettings({ ...settings, port })} accessibilityLabel="პორტი" keyboardType="number-pad" />
+        </View>
+      </View>
+      <Button primary label="დაკავშირება" onPress={() => obd.connect(false)} />
+      <Button label="დემო, მანქანის გარეშე" onPress={() => obd.connect(true)} />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+function Scan({ scan }: { scan: SavedScan }) {
+  const groups: [string, string[]][] = [
+    ['დადასტურებული', scan.stored],
+    ['მოლოდინში', scan.pending],
+    ['მუდმივი', scan.permanent ?? []],
+  ];
+  const found = groups.filter(([, codes]) => codes.length);
+  const when = new Date(scan.at).toLocaleString('ka-GE');
+  const report = [
+    `OBD შემოწმება, ${when}`,
+    `VIN: ${scan.vin ?? '–'}`,
+    ...(found.length ? found.flatMap(([name, codes]) => [`${name}:`, ...codes.map((c) => `${c} – ${describeDtc(c)}`)]) : ['კოდები არ მოიძებნა']),
+  ].join('\n');
+  return (
+    <>
+      <Text style={s.dim}>
+        {when}
+        {scan.checkEngine !== undefined && ` · Check Engine ${scan.checkEngine ? 'ანთია' : 'არ ანთია'}`}
+      </Text>
+      {!found.length && <Text style={s.ok}>კოდები არ მოიძებნა</Text>}
+      {found.map(([name, codes]) => (
+        <View key={name} style={s.group}>
+          <Text style={s.dim}>{name}</Text>
+          {codes.map((c) => (
+            <View key={c}>
+              <Text style={s.code} selectable>{c}</Text>
+              <Text style={s.text}>{describeDtc(c)}</Text>
+            </View>
+          ))}
+        </View>
+      ))}
+      <Button label="გაზიარება" onPress={() => Share.share({ message: report }).catch(() => {})} />
+    </>
+  );
+}
+
+function Clear({ busy, onConfirm }: { busy: boolean; onConfirm: () => void }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) return <Button label="კოდების წაშლა…" disabled={busy} onPress={() => setAsking(true)} />;
+  return (
+    <View style={s.group}>
+      <Text style={s.text}>
+        წაიშლება კოდებიც და მათთან შენახული მონაცემებიც, რომლებიც ხელოსანს შეიძლება დასჭირდეს. მიზეზი თუ არ აღმოიფხვრა, კოდი დაბრუნდება. ძრავი გამორთული უნდა იყოს, ანთება კი ჩართული.
+      </Text>
+      <Button danger label="წაშლა" disabled={busy} onPress={() => { setAsking(false); onConfirm(); }} />
+      <Button label="გაუქმება" onPress={() => setAsking(false)} />
+    </View>
+  );
+}
+
+/** Shows whether cellular data still works while the phone is on the adapter's Wi-Fi. */
+function Internet() {
+  const [state, setState] = useState<'unknown' | 'checking' | 'yes' | 'no'>('unknown');
+  const check = async () => {
+    setState('checking');
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), INTERNET_TIMEOUT_MS);
+    try {
+      const r = await fetch(`${INTERNET_TEST_URL}?t=${Date.now()}`, { signal: abort.signal });
+      setState((await r.text()).includes('Success') ? 'yes' : 'no');
+    } catch {
+      setState('no');
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  return (
+    <View style={s.card}>
+      <Text style={s.heading}>ინტერნეტი</Text>
+      {state === 'yes' && <Text style={s.ok}>ინტერნეტი მუშაობს</Text>}
+      {state === 'no' && (
+        <Text style={s.text}>
+          ინტერნეტი არ არის. თუ მობილური ინტერნეტი ჩართულია: პარამეტრები → Wi-Fi → ადაპტერის ქსელთან (i) → IP-ის კონფიგურაცია → ხელით. IP: 192.168.0.2, ნიღაბი: 255.255.255.0, როუტერი ცარიელი დატოვეთ.
+        </Text>
+      )}
+      <Button label={state === 'checking' ? 'მოწმდება…' : 'შემოწმება'} disabled={state === 'checking'} onPress={check} />
+    </View>
+  );
+}
+
+function Button(p: { label: string; onPress: () => void; primary?: boolean; danger?: boolean; disabled?: boolean }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={p.disabled}
+      onPress={p.onPress}
+      style={({ pressed }) => [s.button, p.primary && s.primary, p.danger && s.danger, (pressed || p.disabled) && s.faded]}
+    >
+      <Text style={[s.buttonText, (p.primary || p.danger) && s.buttonTextDark]}>{p.label}</Text>
+    </Pressable>
+  );
+}
+
+const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: C.bg },
+  content: { padding: 16, gap: 12, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  title: { color: C.text, fontSize: 28, fontWeight: '700' },
+  heading: { color: C.text, fontSize: 18, fontWeight: '600' },
+  text: { color: C.text, fontSize: 15, lineHeight: 21 },
+  dim: { color: C.dim, fontSize: 13, lineHeight: 18 },
+  ok: { color: C.green, fontSize: 15, fontWeight: '600' },
+  error: { color: C.text, backgroundColor: '#4A1F1D', borderRadius: 12, padding: 14, fontSize: 15, lineHeight: 21 },
+  card: { backgroundColor: C.card, borderRadius: 14, padding: 16, gap: 10 },
+  group: { gap: 8 },
+  row: { flexDirection: 'row', gap: 10 },
+  host: { flex: 2, gap: 4 },
+  port: { flex: 1, gap: 4 },
+  input: { color: C.text, borderColor: C.line, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, height: 46, fontSize: 16, width: '100%' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  tile: { backgroundColor: C.card, borderRadius: 14, padding: 14, flexGrow: 1, flexBasis: '45%', gap: 4 },
+  value: { color: C.text, fontSize: 30, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  unit: { color: C.dim, fontSize: 14, fontWeight: '400' },
+  code: { color: C.red, fontSize: 18, fontWeight: '700' },
+  button: { minHeight: 46, borderRadius: 10, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  primary: { backgroundColor: C.accent, borderColor: C.accent },
+  danger: { backgroundColor: C.red, borderColor: C.red },
+  faded: { opacity: 0.55 },
+  buttonText: { color: C.text, fontSize: 16, fontWeight: '600' },
+  buttonTextDark: { color: C.bg },
 });

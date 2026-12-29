@@ -1,0 +1,89 @@
+import type { Transport } from './transport';
+
+/** A small ELM327 on an 11-bit CAN car. Used by demo mode and by the tests. */
+export class ElmSimulator {
+  private headers = false;
+  private echo = true;
+  private cleared = false;
+  private started = Date.now();
+
+  reply(cmdRaw: string): string {
+    const cmd = cmdRaw.replace(/\s+/g, '').toUpperCase();
+    const echo = this.echo ? cmdRaw + '\r' : '';
+    return echo + this.answer(cmd) + '\r\r>';
+  }
+
+  private answer(cmd: string): string {
+    if (cmd === 'ATZ') {
+      this.headers = false;
+      this.echo = true;
+      return '\r\rELM327 v1.5';
+    }
+    if (cmd === 'ATE0') this.echo = false;
+    if (cmd === 'ATH0' || cmd === 'ATH1') this.headers = cmd === 'ATH1';
+    if (cmd === 'ATRV') return '14.1V';
+    if (cmd === 'ATDPN') return 'A6';
+    if (cmd.startsWith('AT')) return 'OK';
+
+    const t = (Date.now() - this.started) / 1000;
+    const rpm = Math.round((1500 + 900 * Math.sin(t / 3)) * 4);
+    const word = (n: number) => [n >> 8, n & 0xff];
+    const table: Record<string, number[]> = {
+      '0100': [0x41, 0x00, 0x98, 0x1a, 0x80, 0x03],
+      '0120': [0x41, 0x20, 0x00, 0x02, 0x00, 0x01],
+      '0140': [0x41, 0x40, 0x44, 0x00, 0x00, 0x30],
+      '0101': [0x41, 0x01, this.cleared ? 0x00 : 0x82, 0x07, 0x65, 0x00],
+      '0104': [0x41, 0x04, Math.round(90 + 50 * Math.sin(t / 3))],
+      '0105': [0x41, 0x05, 40 + 88],
+      '010C': [0x41, 0x0c, ...word(rpm)],
+      '010D': [0x41, 0x0d, Math.round(45 + 25 * Math.sin(t / 5))],
+      '010F': [0x41, 0x0f, 40 + 24],
+      '0111': [0x41, 0x11, Math.round(60 + 30 * Math.sin(t / 3))],
+      '012F': [0x41, 0x2f, 158],
+      '0142': [0x41, 0x42, ...word(14100)],
+      '0146': [0x41, 0x46, 40 + 11],
+      '015B': [0x41, 0x5b, 140],
+      '015C': [0x41, 0x5c, 40 + 92],
+      '0902': [0x49, 0x02, 0x01, ...[...'DEMO0000000000001'].map((c) => c.charCodeAt(0))],
+      '03': this.cleared ? [0x43, 0x00] : [0x43, 0x02, 0x04, 0x20, 0x01, 0x71],
+      '07': this.cleared ? [0x47, 0x00] : [0x47, 0x01, 0x03, 0x02],
+      '0A': [0x4a, 0x00],
+    };
+    if (cmd === '04') {
+      this.cleared = true;
+      return this.frames([0x44]);
+    }
+    return table[cmd] ? this.frames(table[cmd]) : 'NO DATA';
+  }
+
+  private frames(data: number[]): string {
+    const hex = (b: number[]) => b.map((n) => n.toString(16).toUpperCase().padStart(2, '0')).join('');
+    if (!this.headers) return hex(data);
+    const pad = (b: number[]) => [...b, ...Array(8 - b.length).fill(0)];
+    if (data.length <= 7) return '7E8' + hex(pad([data.length, ...data]));
+    const lines = ['7E8' + hex([0x10 | (data.length >> 8), data.length & 0xff, ...data.slice(0, 6)])];
+    for (let i = 6, n = 1; i < data.length; i += 7, n++) {
+      lines.push('7E8' + hex(pad([0x20 | (n & 0x0f), ...data.slice(i, i + 7)])));
+    }
+    return lines.join('\r');
+  }
+}
+
+export function createDemoTransport(): Transport {
+  const sim = new ElmSimulator();
+  let open = false;
+  const t: Transport = {
+    onData: () => {},
+    onClose: () => {},
+    open: async () => {
+      open = true;
+    },
+    write: (text) => {
+      setTimeout(() => open && t.onData(sim.reply(text.trim())), 40);
+    },
+    close: () => {
+      open = false;
+    },
+  };
+  return t;
+}

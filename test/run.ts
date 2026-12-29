@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import { test } from 'node:test';
+import { Elm327 } from '../src/obd/elm327';
+import { decodeDtc, parseDtcs, parseMessages, parseProtocol, parseVin, throwIfError } from '../src/obd/protocol';
+import { ElmSimulator } from '../src/obd/simulator';
+import type { Transport } from '../src/obd/transport';
+
+const CAN11 = parseProtocol('A6');
+
+/** Same contract as src/obd/tcp.ts, on Node's net module. */
+function nodeTcp(port: number): Transport {
+  const s = new net.Socket();
+  let closed = false;
+  const t: Transport = {
+    onData: () => {},
+    onClose: () => {},
+    open: () => new Promise((res, rej) => {
+      s.once('error', rej);
+      s.connect(port, '127.0.0.1', res);
+      s.on('data', (d) => t.onData(d.toString('latin1')));
+      s.on('close', () => !closed && t.onClose('closed'));
+    }),
+    write: (x) => void s.write(x),
+    close: () => { closed = true; s.destroy(); },
+  };
+  return t;
+}
+
+/** Adapter over real TCP, answering in small chunks as the hardware does. */
+async function serve(answer: (cmd: string, sock: net.Socket) => string | undefined) {
+  const server = net.createServer((sock) => {
+    sock.on('error', () => {});
+    sock.on('data', async (d) => {
+      const reply = answer(d.toString().replace('\r', ''), sock);
+      for (let i = 0; reply && i < reply.length; i += 7) {
+        sock.write(reply.slice(i, i + 7));
+        await new Promise((r) => setImmediate(r));
+      }
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  return { port: (server.address() as net.AddressInfo).port, close: () => server.close() };
+}
+
+test('decodes trouble codes', () => {
+  assert.equal(decodeDtc(0x04, 0x20), 'P0420');
+  assert.equal(decodeDtc(0xc1, 0x00), 'U0100');
+  assert.equal(decodeDtc(0x92, 0x3f), 'B123F');
+  assert.equal(decodeDtc(0x5a, 0xbc), 'C1ABC');
+});
+
+test('joins interleaved multi-frame replies from two ECUs', () => {
+  const raw = [
+    '7E81008430304200171', '7E91008430303000301', // length 8: 43, count, first two codes
+    '7E82103020000000000', '7E92103040000000000', // third code, then padding
+  ].join('\r');
+  assert.deepEqual(parseDtcs(parseMessages(raw, CAN11), 3, true), ['P0420', 'P0171', 'P0302', 'P0300', 'P0301', 'P0304']);
+});
+
+test('a lost frame is an error, not an empty result', () => {
+  assert.throws(() => parseMessages('7E81008430304200171\r', CAN11), /BAD_REPLY/);
+  assert.throws(() => parseMessages('7E81014490201444541\r7E8224D4F3030303030\r', CAN11), /BAD_REPLY/);
+});
+
+test('29-bit CAN and spaces', () => {
+  const p = parseProtocol('A7');
+  assert.deepEqual(parseMessages('18 DA F1 10 04 41 0C 1A F8 00 00 00\r', p)[0].data, [0x41, 0x0c, 0x1a, 0xf8]);
+});
+
+test('older non-CAN protocols', () => {
+  const p = parseProtocol('A5');
+  assert.deepEqual(parseDtcs(parseMessages('43 01 33 00 00 00 00\r', p), 3, false), ['P0133']);
+  const vin = '49020100000031\r49020244344750\r49020330305235\r49020435423132\r49020533343536\r';
+  assert.equal(parseVin(parseMessages(vin, p), false), '1D4GP00R55B123456');
+});
+
+test('adapter errors', () => {
+  assert.throws(() => throwIfError('SEARCHING...\rUNABLE TO CONNECT\r'), /UNABLE_TO_CONNECT/);
+  assert.throws(() => throwIfError('BUS INIT: ...ERROR'), /BUS_ERROR/);
+  assert.doesNotThrow(() => throwIfError('SEARCHING...\r4100981A8003'));
+});
+
+test('full session over TCP', async () => {
+  const sim = new ElmSimulator();
+  const s = await serve((c) => sim.reply(c));
+  const elm = new Elm327(nodeTcp(s.port));
+  await elm.connect();
+  assert.equal(elm.adapter, 'ELM327 v1.5');
+  assert.equal(elm.vin, 'DEMO0000000000001');
+  assert.ok(elm.pids.some((p) => p.pid === 0x0c) && elm.pids.some((p) => p.pid === 0x5b));
+  // Concurrent callers must be serialised on the one link.
+  const values = await Promise.all(elm.pids.map((p) => elm.read(p)));
+  assert.ok(values.every((v) => v !== undefined));
+  assert.equal(await elm.voltage(), 14.1);
+  assert.deepEqual(await elm.scan(), { stored: ['P0420', 'P0171'], pending: ['P0302'], permanent: [], checkEngine: true });
+  await elm.clearDtcs();
+  assert.deepEqual((await elm.scan()).stored, []);
+  elm.close();
+  s.close();
+});
+
+test('refused clear is reported', async () => {
+  const sim = new ElmSimulator();
+  const s = await serve((c) => (c === '04' ? '7E8037F042200000000\r\r>' : sim.reply(c)));
+  const elm = new Elm327(nodeTcp(s.port));
+  await elm.connect();
+  await assert.rejects(elm.clearDtcs(), /REJECTED/);
+  elm.close();
+  s.close();
+});
+
+test('a slow command does not shift later replies', async () => {
+  const sim = new ElmSimulator();
+  const s = await serve((c) => (c === '010C' ? undefined : c === ' ' ? 'STOPPED\r\r>' : sim.reply(c)));
+  const elm = new Elm327(nodeTcp(s.port));
+  await elm.connect();
+  await assert.rejects(elm.read(elm.pids.find((p) => p.pid === 0x0c)!), /TIMEOUT/);
+  assert.equal(await elm.voltage(), 14.1);
+  elm.close();
+  s.close();
+});
+
+test('losing Wi-Fi mid-command rejects and notifies', async () => {
+  const sim = new ElmSimulator();
+  const s = await serve((c, sock) => (c === '03' ? void sock.destroy() : sim.reply(c)));
+  const elm = new Elm327(nodeTcp(s.port));
+  await elm.connect();
+  let notified = false;
+  elm.onDisconnect = () => { notified = true; };
+  await assert.rejects(elm.scan(), /DISCONNECTED/);
+  assert.ok(notified);
+  s.close();
+});
