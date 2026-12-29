@@ -1,22 +1,25 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { hideCard, showCard } from './card';
 import { readCar, waitForCar } from './drive';
 import { noteCodes, type CodeLog } from './codeLog';
 import { Elm327, type ScanResult } from './obd/elm327';
 import type { FuelUse } from './obd/fuel';
-import { RPM_PID, SPEED_PID, type Pid } from './obd/pids';
+import { COOLANT_PID, FUEL_LEVEL_PID, RPM_PID, SPEED_PID, type Pid } from './obd/pids';
 import { ObdError } from './obd/protocol';
 import { createDemoTransport } from './obd/simulator';
 import { createBleLink, stopBleScan } from './obd/ble';
 import { createBleTransport, NotElmError } from './obd/gatt';
 import { createTcpTransport } from './obd/tcp';
-import { addReading, CODES_KEY, loadParked, PARKED_KEY, SCANS_KEY, type ParkedCar, type SavedReading, type SavedScan } from './history';
+import { addReading, CODES_KEY, loadParked, PARKED_KEY, SCANS_KEY, type ParkedCar, type SavedReading, type SavedScan, load, VEHICLE_PREFIX } from './history';
 import { allowParking, currentPlace, startFollowing, stopFollowing } from './parking';
 import { SETTLE_MS, type ClearAnswer } from './remoteClear';
 import { useRemote } from './useRemote';
 import { useSite } from './useSite';
 import { useTrips } from './useTrips';
+import { vehicleName, type Vehicle } from './vehicle';
+import { warnings } from './warnings';
 
 type Ble = { id: string; name?: string };
 export type Settings = {
@@ -167,6 +170,13 @@ export function useObd() {
     site.send();
   };
 
+  /** How many codes the last check found. */
+  const codeCount = useRef<number>(undefined);
+  const showScan = (result: SavedScan) => {
+    setScan(result);
+    codeCount.current = new Set([...result.stored, ...result.pending, ...(result.permanent ?? [])]).size;
+  };
+
   const saveCar = (c: SavedCar) => {
     setLastCar(c);
     AsyncStorage.setItem(CAR_KEY, JSON.stringify(c)).catch(() => {});
@@ -184,7 +194,7 @@ export function useObd() {
     try {
       const result: SavedScan = { ...(await e.scan()), at: new Date().toISOString(), vin: e.vin };
       if (elm.current !== e) return;
-      setScan(result);
+      showScan(result);
       const before = scansNow.current.find((x) => x.vin === e.vin);
       if (!before || codesOf(before) !== codesOf(result)) await storeScan(result).catch(() => {});
       else noteScan(result);
@@ -219,7 +229,7 @@ export function useObd() {
       setRemoteAnswer(answer);
       if (answer.after) {
         const result: SavedScan = { ...answer.after, vin };
-        setScan(result);
+        showScan(result);
         await storeScan(result).catch(() => {});
       }
       site.send();
@@ -236,6 +246,7 @@ export function useObd() {
     setFuel(undefined);
     setVoltage(undefined);
     setScan(undefined);
+    codeCount.current = undefined;
     setViewed(undefined);
     setCar({ vin: e.vin, adapter: e.adapter, pids: e.pids, hasFuel: !!e.fuelSource });
     setError(undefined);
@@ -283,12 +294,23 @@ export function useObd() {
           }
         }
         if (!active() || Date.now() - savedAt < SAVE_EVERY_MS) return;
+        const known = isDemo || !e.vin ? undefined : await load<Vehicle>(VEHICLE_PREFIX + e.vin);
+        const [coolant, fuelPercent] = [COOLANT_PID, FUEL_LEVEL_PID].map((p) => (seen.values[p] === undefined ? undefined : Math.round(seen.values[p])));
+        showCard({
+          car: isDemo ? 'დემო მანქანა' : known ? vehicleName(known) : 'ჩემი მანქანა',
+          coolant,
+          fuel: fuelPercent,
+          volts: seen.voltage === undefined ? undefined : Number(seen.voltage.toFixed(1)),
+          codes: codeCount.current,
+          warning: warnings(seen.voltage, fuelPercent).length > 0,
+        });
         save();
         savedAt = Date.now();
       },
     });
 
     if (live.current?.e === e) live.current = undefined;
+    hideCard();
     endTrip();
     if (following.current.on) {
       const place = isDemo ? undefined : currentPlace();
@@ -444,7 +466,10 @@ export function useObd() {
         loadParked().then(setParked),
       ]);
       // Left over if iOS ended the app during a drive.
-      if (!elm.current) await unfollow();
+      if (!elm.current) {
+        hideCard();
+        await unfollow();
+      }
       start.current();
     })();
     const app = AppState.addEventListener('change', (s) => s === 'active' && start.current());
@@ -511,7 +536,7 @@ export function useObd() {
         await new Promise((r) => setTimeout(r, SETTLE_MS));
       }
       const result: SavedScan = { ...(await e.scan()), at: new Date().toISOString(), vin: e.vin };
-      setScan(result);
+      showScan(result);
       await storeScan(result).catch(() => {});
     } catch (err) {
       if (elm.current === e) setError(explain(err, settingsNow.current.link === 'ble'));

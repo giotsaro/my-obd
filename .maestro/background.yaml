@@ -16,6 +16,19 @@ appId: com.myobd.app
           centerElement: true
       - tapOn: "ფონური მუშაობა და მარშრუტი: ჩართულია"
       - assertVisible: "ფონური მუშაობა და მარშრუტი: გამორთულია"
+# Long enough for the live card to be put up.
+- extendedWaitUntil:
+    visible: "never there"
+    timeout: 12000
+    optional: true
 - pressKey: Home
 - waitForAnimationToEnd
 - takeScreenshot: shots/background-${WORK}
+# The live card: in the island now, then on the lock screen.
+- runFlow:
+    when: { true: "${WORK == 'on'}" }
+    commands:
+      - pressKey: Lock
+      - pressKey: Lock
+      - waitForAnimationToEnd
+      - takeScreenshot: shots/locked

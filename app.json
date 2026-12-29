@@ -39,7 +39,8 @@
     "backgroundColor": "#0E1116",
     "scheme": "myobd",
     "plugins": [
-      "expo-router"
+      "expo-router",
+      "./modules/car-card/plugin.js"
     ]
   }
 }
