@@ -5,12 +5,12 @@ import { clock } from './format';
 import type { Parked, Point, Stop } from './types';
 
 export function newMap(box: HTMLElement): L.Map {
-  const m = L.map(box);
+  const m = L.map(box, { minZoom: 1, maxZoom: 19 });
   m.attributionControl.setPrefix(false);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  }).addTo(m);
+  let gone = false;
+  m.on('unload', () => (gone = true));
+  // Fetched only when a map is opened: it is larger than the rest of the site. Routes show even if it fails.
+  import('./background').then((b) => b.addBackground(m, () => gone)).catch((e) => console.warn('Map background', e));
   return m;
 }
 
