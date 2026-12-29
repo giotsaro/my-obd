@@ -20,6 +20,10 @@ appId: com.myobd.app
 - scrollUntilVisible:
     element: "საწვავის ხარჯი.*"
 - takeScreenshot: shots/home
+# The last tiles must clear the tab bar.
+- scroll
+- scroll
+- takeScreenshot: shots/home-end
 - scrollUntilVisible:
     element: "სიჩქარე დიდ ეკრანზე"
     direction: UP
@@ -45,7 +49,8 @@ appId: com.myobd.app
 - tapOn: "მთავარი"
 - extendedWaitUntil:
     visible: "KIA Niro 2019"
-    timeout: 30000
+    # The public VIN service is sometimes slow; the app asks it again every 15 s.
+    timeout: 120000
 - stopApp
 - launchApp
 - extendedWaitUntil:
