@@ -199,7 +199,7 @@ export function useObd() {
     onAnswer: async (answer, vin) => {
       setRemoteAnswer(answer);
       if (answer.after) {
-        const result: SavedScan = { ...answer.after, at: answer.at, vin };
+        const result: SavedScan = { ...answer.after, vin };
         setScan(result);
         await storeScan(result).catch(() => {});
       }

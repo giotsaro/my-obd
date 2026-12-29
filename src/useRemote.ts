@@ -65,7 +65,7 @@ export function useRemote(options: Remote) {
                 ((c) =>
                   now.current.exclusive(async () => {
                     const answer = await clearOnRequest(e, c, (before, freezeFrame) =>
-                      now.current.keep({ ...before, freezeFrame, at: new Date().toISOString(), vin: e.vin }),
+                      now.current.keep({ ...before, freezeFrame, vin: e.vin }),
                     );
                     await now.current.onAnswer(answer, e.vin);
                     return answer;
