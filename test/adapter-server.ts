@@ -4,11 +4,20 @@ import net from 'node:net';
 import { ElmSimulator } from '../src/obd/simulator';
 
 const port = Number(process.argv[2] ?? 35000);
+// Shows whether the app goes on asking while it is in the background.
+let asked = 0;
+setInterval(() => {
+  if (asked) console.log(`port ${port}: ${asked} questions in 10 s`);
+  asked = 0;
+}, 10000);
 net
   .createServer((sock) => {
     const sim = new ElmSimulator('KNDCB3LC8K5000000');
     sim.engine = process.argv[3] !== 'off';
     sock.on('error', () => {});
-    sock.on('data', (d) => sock.write(sim.reply(d.toString().trim())));
+    sock.on('data', (d) => {
+      asked++;
+      sock.write(sim.reply(d.toString().trim()));
+    });
   })
   .listen(port, () => console.log(`Simulated adapter on port ${port}`));

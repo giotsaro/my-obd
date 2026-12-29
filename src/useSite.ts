@@ -8,7 +8,7 @@ import { checkSite, parseAddress, unsent, upload, validKey, type Sent, type Site
 
 const SITE_KEY = 'site';
 const SENT_KEY = 'sent';
-/** While the app is open. Off the adapter's Wi-Fi the internet comes back without any sign the app could wait for. */
+/** Whenever iOS lets the app run. Off the adapter's Wi-Fi the internet comes back without any sign the app could wait for. */
 const TRY_EVERY_MS = 60000;
 
 export type SiteState = {
@@ -75,7 +75,7 @@ export function useSite(currentTrip: () => string | undefined) {
       send();
     })().catch(() => {});
     const app = AppState.addEventListener('change', (s) => s === 'active' && send());
-    const timer = setInterval(() => AppState.currentState === 'active' && send(), TRY_EVERY_MS);
+    const timer = setInterval(send, TRY_EVERY_MS);
     return () => {
       app.remove();
       clearInterval(timer);

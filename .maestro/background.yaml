@@ -1,0 +1,21 @@
+# Runs after wifi-session.yaml: the app connects by itself, then goes to the background.
+appId: com.myobd.app
+---
+- stopApp
+- launchApp:
+    permissions: { all: allow, location: always }
+- extendedWaitUntil:
+    visible: "დაკავშირებულია"
+    timeout: 40000
+- runFlow:
+    when: { true: "${WORK != 'on'}" }
+    commands:
+      - tapOn: "დაკავშირება"
+      - scrollUntilVisible:
+          element: "ფონური მუშაობა და მარშრუტი: ჩართულია"
+          centerElement: true
+      - tapOn: "ფონური მუშაობა და მარშრუტი: ჩართულია"
+      - assertVisible: "ფონური მუშაობა და მარშრუტი: გამორთულია"
+- pressKey: Home
+- waitForAnimationToEnd
+- takeScreenshot: shots/background-${WORK}

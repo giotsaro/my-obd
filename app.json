@@ -13,12 +13,13 @@
         "NSLocalNetworkUsageDescription": "აპი ადგილობრივი ქსელით უკავშირდება მანქანაში შეერთებულ Wi-Fi OBD ადაპტერს.",
         "ITSAppUsesNonExemptEncryption": false,
         "NSBluetoothAlwaysUsageDescription": "აპი Bluetooth-ით უკავშირდება მანქანაში შეერთებულ OBD ადაპტერს.",
+        "UIRequiresPersistentWiFi": true,
         "UIBackgroundModes": [
           "bluetooth-central",
           "location"
         ],
         "NSLocationWhenInUseUsageDescription": "აპი ინახავს მარშრუტს და ადგილს, სადაც მანქანა გააჩერეთ. მდებარეობა მხოლოდ თქვენს საიტზე იგზავნება, თუ მას აპში მიუთითებთ.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "აპი ინახავს მარშრუტს და ადგილს, სადაც მანქანა გააჩერეთ. მდებარეობა მხოლოდ თქვენს საიტზე იგზავნება, თუ მას აპში მიუთითებთ. „ყოველთვის“ საჭიროა, რომ ჩაკეტილ ტელეფონზეც იმუშაოს."
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "აპი ინახავს მარშრუტს და ადგილს, სადაც მანქანა გააჩერეთ. მდებარეობა მხოლოდ თქვენს საიტზე იგზავნება, თუ მას აპში მიუთითებთ. „ყოველთვის“ საჭიროა, რომ აპმა ჩაკეტილ ტელეფონზეც იმუშაოს."
       }
     },
     "android": {

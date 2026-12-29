@@ -3,6 +3,7 @@ appId: com.myobd.app
 ---
 - launchApp:
     clearState: true
+    permissions: { all: allow, location: always }
 - extendedWaitUntil:
     visible: "ადაპტერთან დაკავშირება"
     timeout: 60000

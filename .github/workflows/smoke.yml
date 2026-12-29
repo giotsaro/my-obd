@@ -31,13 +31,23 @@ jobs:
       - name: Connect and read codes
         run: |
           npx tsx test/adapter-server.ts &
-          npx tsx test/adapter-server.ts 35001 off &
+          npx tsx test/adapter-server.ts 35001 off | tee adapter.log &
           npx tsx test/site-server.ts &
           set -o pipefail
           ~/.maestro/bin/maestro test --debug-output debug .maestro/wifi-session.yaml 2>&1 | tee maestro.log || {
             tail -c 3000 maestro.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=maestro::/'
             exit 1
           }
+      - name: Work in the background
+        run: |
+          # The servers of the step before are still running. iOS pauses an app after some seconds, so only the last minute counts.
+          asked() { sleep 40; N=$(wc -l < adapter.log); sleep 60; echo $(( $(wc -l < adapter.log) - N )); }
+          ~/.maestro/bin/maestro test -e WORK=on .maestro/background.yaml
+          ON=$(asked)
+          ~/.maestro/bin/maestro test -e WORK=off .maestro/background.yaml
+          OFF=$(asked)
+          echo "10 s periods with questions to the car during a minute in the background: with location $ON, without $OFF"
+          [ "$ON" -ge 5 ]
       - name: Publish the screenshots to their own branch
         if: always()
         run: |

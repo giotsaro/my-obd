@@ -12,7 +12,7 @@ import { createBleLink, stopBleScan } from './obd/ble';
 import { createBleTransport, NotElmError } from './obd/gatt';
 import { createTcpTransport } from './obd/tcp';
 import { addReading, CODES_KEY, loadParked, PARKED_KEY, SCANS_KEY, type ParkedCar, type SavedReading, type SavedScan } from './history';
-import { allowParking, startFollowing, stopFollowing } from './parking';
+import { allowParking, currentPlace, startFollowing, stopFollowing } from './parking';
 import { SETTLE_MS, type ClearAnswer } from './remoteClear';
 import { useRemote } from './useRemote';
 import { useSite } from './useSite';
@@ -29,8 +29,10 @@ export type Settings = {
   /** Connect without being asked, to `known`: the last adapter that a car answered through. */
   auto: boolean;
   known?: 'wifi' | Ble;
-  /** Remember where the car was left. */
+  /** Use the phone's location: for the route, for where the car was left, and to go on working in the background. */
   parking: boolean;
+  /** The person has been asked about that once. */
+  parkingAsked?: boolean;
   /** Let the site clear trouble codes. */
   remoteClear: boolean;
 };
@@ -55,6 +57,8 @@ const SCAN_EVERY_MS = 5 * 60000;
 const FIRST_RETRY_MS = 1000;
 const RETRY_MS = 5000;
 const MAX_RETRY_MS = 60000;
+/** After the car or the link is gone, go on working in the background this long: it may be a short stop. */
+const GRACE_MS = 10 * 60000;
 
 export function explain(e: unknown, bluetooth: boolean): string {
   switch (e instanceof ObdError ? e.code : undefined) {
@@ -126,7 +130,20 @@ export function useObd() {
   /** Set by "disconnect": the app must not reconnect against the person's wish. */
   const paused = useRef(false);
   const wish = useRef(false);
+  /** Location is on, so iOS does not pause the app. */
+  const following = useRef<{ on: boolean; timer?: ReturnType<typeof setTimeout> }>({ on: false });
   const retry = useRef<{ timer?: ReturnType<typeof setTimeout>; count: number }>({ count: 0 });
+
+  const follow = async () => {
+    clearTimeout(following.current.timer);
+    if (!settingsNow.current.parking) return;
+    following.current.on = await startFollowing().then(() => true, () => false);
+  };
+  const unfollow = useCallback(async () => {
+    clearTimeout(following.current.timer);
+    following.current.on = false;
+    await stopFollowing().catch(() => {});
+  }, []);
 
   const setSettings = useCallback((next: Settings, store = false) => {
     settingsNow.current = next;
@@ -223,10 +240,9 @@ export function useObd() {
     setCar({ vin: e.vin, adapter: e.adapter, pids: e.pids, hasFuel: !!e.fuelSource });
     setError(undefined);
     setStatus('connected');
-    const follow = !isDemo && settingsNow.current.parking;
     save();
     await beginTrip(e.vin);
-    if (follow) await startFollowing().catch(() => {});
+    await follow();
     await checkHealth(e);
     let scannedAt = Date.now();
     let lightAt = scannedAt;
@@ -255,7 +271,7 @@ export function useObd() {
         if (v !== undefined) seen.voltage = v;
         setVoltage(v);
       },
-      onSample: (x) => addToTrip(x, follow),
+      onSample: (x) => addToTrip(x, !isDemo && following.current.on),
       onRound: async () => {
         if (Date.now() - lightAt >= LIGHT_EVERY_MS) {
           lightAt = Date.now();
@@ -274,8 +290,10 @@ export function useObd() {
 
     if (live.current?.e === e) live.current = undefined;
     endTrip();
-    if (follow) {
-      const place = await stopFollowing().catch(() => undefined);
+    if (following.current.on) {
+      const place = isDemo ? undefined : currentPlace();
+      clearTimeout(following.current.timer);
+      following.current.timer = setTimeout(unfollow, GRACE_MS);
       if (place) {
         const here = { ...place, vin: e.vin };
         const all = [here, ...(await loadParked()).filter((p) => p.vin !== e.vin)];
@@ -356,7 +374,14 @@ export function useObd() {
         return false;
       }
       retry.current.count = 0;
-      if (auto) wish.current = AppState.currentState === 'active';
+      const watched = AppState.currentState === 'active';
+      if (watched && !settingsNow.current.parkingAsked) {
+        setSettings({ ...settingsNow.current, parkingAsked: true }, true);
+        const parking = await allowParking().catch(() => false);
+        setSettings({ ...settingsNow.current, parking }, true);
+        if (elm.current !== e) return false;
+      }
+      if (auto) wish.current = watched;
       else if (!isDemo) setSettings({ ...settingsNow.current, known: bluetooth ? { id: target.id, name: target.name } : 'wifi' }, true);
       stay(e, isDemo, !auto);
       return true;
@@ -382,8 +407,8 @@ export function useObd() {
     const delay = n === 0 ? FIRST_RETRY_MS : Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** (n - 1));
     setStatus('waiting');
     retry.current.timer = setTimeout(() => {
-      // Wi-Fi cannot be used in the background: the next try is when the app is opened.
-      if (!elm.current && (typeof known === 'object' || AppState.currentState === 'active')) connect(known, true);
+      // iOS pauses the app soon in the background; then the next try over Wi-Fi is when the app is opened.
+      if (!elm.current && (typeof known === 'object' || following.current.on || AppState.currentState === 'active')) connect(known, true);
     }, delay);
   };
 
@@ -419,7 +444,7 @@ export function useObd() {
         loadParked().then(setParked),
       ]);
       // Left over if iOS ended the app during a drive.
-      if (!elm.current) await stopFollowing().catch(() => {});
+      if (!elm.current) await unfollow();
       start.current();
     })();
     const app = AppState.addEventListener('change', (s) => s === 'active' && start.current());
@@ -428,7 +453,7 @@ export function useObd() {
       clearTimeout(retry.current.timer);
       elm.current?.close();
     };
-  }, [setSettings]);
+  }, [setSettings, unfollow]);
 
   const disconnect = useCallback(() => {
     const e = elm.current;
@@ -437,7 +462,8 @@ export function useObd() {
     clearTimeout(retry.current.timer);
     e?.close();
     setStatus('idle');
-  }, []);
+    unfollow();
+  }, [unfollow]);
 
   const setAuto = (auto: boolean) => {
     setSettings({ ...settingsNow.current, auto }, true);
@@ -452,7 +478,9 @@ export function useObd() {
       setError('აპს მდებარეობაზე წვდომა არ აქვს. ჩართეთ: პარამეტრები → კონფიდენციალურობა → მდებარეობის სერვისები → ჩემი OBD.');
       return;
     }
-    setSettings({ ...settingsNow.current, parking }, true);
+    setSettings({ ...settingsNow.current, parking, parkingAsked: true }, true);
+    if (!parking) unfollow();
+    else if (live.current) await follow();
   };
 
   const setRemoteClear = (remoteClear: boolean) => {
