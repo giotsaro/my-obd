@@ -72,19 +72,36 @@ export class Elm327 {
   }
 
   async connect(): Promise<void> {
-    await this.transport.open();
+    await this.openAdapter();
     try {
-      this.adapter = (await this.command('ATZ')).replace(/ATZ/i, '').trim();
-      for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATSP0']) await this.command(c);
-      throwIfError(await this.command('0100', SEARCH_TIMEOUT_MS));
-      this.protocol = parseProtocol(await this.command('ATDPN'));
-      if (this.protocol.can) await this.command('ATH1');
-      await this.loadSupported();
-      this.vin = await this.readVin();
+      await this.openCar();
     } catch (e) {
       this.close();
       throw e;
     }
+  }
+
+  /** Reaches the adapter only; the car may be switched off. */
+  async openAdapter(): Promise<void> {
+    await this.transport.open();
+    try {
+      this.adapter = (await this.command('ATZ')).replace(/ATZ/i, '').trim();
+      for (const c of ['ATE0', 'ATL0', 'ATS0']) await this.command(c);
+    } catch (e) {
+      this.close();
+      throw e;
+    }
+  }
+
+  /** Finds the car's protocol and what it can report. Fails if the ignition is off; can be tried again. */
+  async openCar(): Promise<void> {
+    this.protocol = { can: false, headerChars: 0 };
+    for (const c of ['ATH0', 'ATSP0']) await this.command(c);
+    throwIfError(await this.command('0100', SEARCH_TIMEOUT_MS));
+    this.protocol = parseProtocol(await this.command('ATDPN'));
+    if (this.protocol.can) await this.command('ATH1');
+    await this.loadSupported();
+    this.vin = await this.readVin();
   }
 
   close(): void {

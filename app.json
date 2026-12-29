@@ -12,7 +12,13 @@
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "აპი ადგილობრივი ქსელით უკავშირდება მანქანაში შეერთებულ Wi-Fi OBD ადაპტერს.",
         "ITSAppUsesNonExemptEncryption": false,
-        "NSBluetoothAlwaysUsageDescription": "აპი Bluetooth-ით უკავშირდება მანქანაში შეერთებულ OBD ადაპტერს."
+        "NSBluetoothAlwaysUsageDescription": "აპი Bluetooth-ით უკავშირდება მანქანაში შეერთებულ OBD ადაპტერს.",
+        "UIBackgroundModes": [
+          "bluetooth-central",
+          "location"
+        ],
+        "NSLocationWhenInUseUsageDescription": "აპი ინახავს ადგილს, სადაც მანქანა გააჩერეთ. მდებარეობა ტელეფონიდან არსად იგზავნება.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "აპი ინახავს ადგილს, სადაც მანქანა გააჩერეთ. მდებარეობა ტელეფონიდან არსად იგზავნება. „ყოველთვის“ საჭიროა, რომ ჩაკეტილ ტელეფონზეც იმუშაოს."
       }
     },
     "android": {

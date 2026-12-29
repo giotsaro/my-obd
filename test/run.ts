@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { test } from 'node:test';
+import { readCar, waitForCar, type DriveHooks } from '../src/drive';
 import { explainDtc } from '../src/obd/dtc';
 import { Elm327 } from '../src/obd/elm327';
 import { chooseFuelSource, fuelUse, litresPerHourFromAir } from '../src/obd/fuel';
@@ -8,7 +9,9 @@ import { createBleTransport, looksLikeAdapter, NotElmError } from '../src/obd/ga
 import { CLONE_GATT, createSimulatedLink, RN4020_GATT } from '../src/obd/gatt-simulator';
 import { decodeDtc, parseDtcs, parseMessages, parseProtocol, parseVin, throwIfError } from '../src/obd/protocol';
 import { ElmSimulator } from '../src/obd/simulator';
+import { warnings } from '../src/warnings';
 import type { Transport } from '../src/obd/transport';
+import { putTrip, TripRecorder } from '../src/trip';
 import { lookUpVehicle, parseVehicle, vehicleName } from '../src/vehicle';
 
 const CAN11 = parseProtocol('A6');
@@ -168,8 +171,8 @@ test('works fuel use out from what the car offers', () => {
   // 10 g/s of air at the ideal mixture burns 36000 / 14.7 = 2449 g, or 3.29 l, of petrol an hour.
   assert.ok(Math.abs(litresPerHourFromAir(10) - 3.29) < 0.01);
   assert.equal(litresPerHourFromAir(10, 0), litresPerHourFromAir(10));
-  assert.deepEqual(fuelUse(6, 60, 'rate'), { litres: 10, per: '100km', estimated: false });
-  assert.deepEqual(fuelUse(0.8, 0, 'maf'), { litres: 0.8, per: 'hour', estimated: true });
+  assert.deepEqual(fuelUse(6, 60, 'rate'), { litresPerHour: 6, litres: 10, per: '100km', estimated: false });
+  assert.deepEqual(fuelUse(0.8, 0, 'maf'), { litresPerHour: 0.8, litres: 0.8, per: 'hour', estimated: true });
   assert.equal(chooseFuelSource(new Set([0x10, 0x5e]), 4), 'rate');
   assert.equal(chooseFuelSource(new Set([0x10]), 4), undefined, 'no air flow estimate for a diesel');
   assert.equal(chooseFuelSource(new Set([0x0d]), 1), undefined);
@@ -229,4 +232,98 @@ test('spots adapters in the search list', () => {
   assert.ok(looksLikeAdapter('IOS-Vlink'));
   assert.ok(looksLikeAdapter(undefined, ['FFF0']));
   assert.ok(!looksLikeAdapter('TV', ['180f']));
+});
+
+const FAST = { pollPause: 1, speedPause: 1, fuelEvery: 0, voltageCheck: 5, patience: 60000, voltageCheckLate: 5, retryCar: 0, parked: 20 };
+
+/** A car whose ignition can be switched, and everything it was asked. */
+async function car() {
+  const sim = new ElmSimulator();
+  const asked: string[] = [];
+  const t: Transport = {
+    onData: () => {}, onClose: () => {}, open: async () => {}, close: () => {},
+    write: (x) => { asked.push(x.trim()); setImmediate(() => t.onData(sim.reply(x.trim()))); },
+  };
+  const elm = new Elm327(t);
+  await elm.openAdapter();
+  return { sim, asked, elm };
+}
+const hooks = (h: Partial<DriveHooks>): DriveHooks => ({
+  active: () => true, speedOnly: () => false, background: () => false,
+  onValue: () => {}, onFuel: () => {}, onVoltage: () => {}, onSample: () => {}, onRound: () => {}, ...h,
+});
+
+test('waits for the car without asking its bus anything, then connects', async () => {
+  const { sim, asked, elm } = await car();
+  sim.ignition = false;
+  const waiting = waitForCar(elm, { active: () => true, takeWish: () => false }, FAST);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(asked.filter((c) => c === 'ATRV').length > 2);
+  assert.ok(!asked.some((c) => /^0/.test(c)), 'the sleeping car was asked something');
+  sim.ignition = true;
+  assert.equal(await waiting, true);
+  assert.equal(elm.vin, 'DEMO0000000000001');
+});
+
+test('tries a car with a resting battery when asked to', async () => {
+  const { sim, asked, elm } = await car();
+  sim.ignition = false;
+  let wishes = 1;
+  let on = true;
+  const waiting = waitForCar(elm, { active: () => on, takeWish: () => wishes-- > 0 }, FAST);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(asked.filter((c) => c === '0100').length, 1);
+  on = false;
+  assert.equal(await waiting, false);
+});
+
+test('notices that the car was switched off, and finds it again', async () => {
+  const { sim, elm } = await car();
+  await elm.openCar();
+  let samples = 0;
+  setTimeout(() => (sim.ignition = false), 60);
+  assert.equal(await readCar(elm, hooks({ onSample: (s) => s.speed && s.fuel && samples++ }), FAST), 'off');
+  assert.ok(samples > 0);
+  sim.ignition = true;
+  assert.equal(await waitForCar(elm, { active: () => true, takeWish: () => false }, FAST), true);
+  let rounds = 0;
+  assert.equal(await readCar(elm, hooks({ active: () => rounds < 2, speedOnly: () => true, onRound: () => rounds++ }), FAST), 'closed');
+});
+
+test('adds up a trip', () => {
+  const at = Date.parse('2026-01-01T10:00:00Z');
+  const fuel = { litresPerHour: 6, litres: 0, per: 'hour' as const, estimated: true };
+  const r = new TripRecorder('V');
+  r.add({ at, speed: 0, fuel });
+  assert.equal(r.trip, undefined, 'standing still is not a trip');
+  for (let s = 1; s <= 601; s += 2) r.add({ at: at + s * 1000, speed: 60, fuel });
+  assert.ok(Math.abs(r.trip!.km - 10) < 0.001);
+  assert.ok(Math.abs(r.trip!.litres! - 1) < 0.001);
+  assert.equal(r.trip!.gaps, undefined);
+  const end = r.trip!.end;
+  r.add({ at: at + 610000, speed: 0, fuel });
+  assert.equal(r.trip!.end, end, 'waiting at the end is not driving');
+
+  // Two minutes without readings: the way is not guessed.
+  r.add({ at: at + 730000, speed: 60 });
+  assert.equal(r.trip!.gaps, true);
+  assert.ok(r.trip!.km < 10.2);
+});
+
+test('a short stop continues the trip, a long one starts another', () => {
+  const at = Date.parse('2026-01-01T10:00:00Z');
+  const before = { start: '2026-01-01T09:00:00.000Z', end: '2026-01-01T09:58:00.000Z', vin: 'V', km: 40, maxSpeed: 90 };
+  const soon = new TripRecorder('V', before);
+  soon.add({ at, speed: 10 });
+  assert.equal(soon.trip!.km, 40);
+  assert.equal(putTrip([before], soon.trip!).length, 1);
+  const later = new TripRecorder('V', before);
+  later.add({ at: at + 600000, speed: 10 });
+  assert.equal(putTrip([before], later.trip!).length, 2);
+});
+
+test('warns about a weak battery and little fuel', () => {
+  assert.deepEqual(warnings(14.1, 60), []);
+  assert.equal(warnings(11.8, 10).length, 2);
+  assert.deepEqual(warnings(undefined, undefined), []);
 });

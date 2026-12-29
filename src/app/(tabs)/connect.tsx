@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
 import { ActivityIndicator, Text, TextInput, View } from 'react-native';
+import { Automatic } from '../../components/automatic';
 import { AdapterReport, Bluetooth } from '../../components/bluetooth';
 import { Internet } from '../../components/internet';
 import { Button, C, Page, s } from '../../components/ui';
@@ -12,6 +13,7 @@ export default function Connect() {
     <Page title="დაკავშირება">
       {report && <AdapterReport report={report} />}
       <Adapter />
+      <Automatic />
       {/* Bluetooth leaves the phone's internet alone. */}
       {settings.link === 'wifi' && <Internet />}
     </Page>
@@ -26,7 +28,7 @@ function Adapter() {
     if (await obd.connect(target)) router.navigate('/');
   };
 
-  if (obd.status === 'connected') {
+  if (obd.status === 'connected' || obd.status === 'asleep') {
     return (
       <View style={s.card}>
         <Text style={s.ok}>{obd.demo ? 'დემო რეჟიმი ჩართულია' : 'ადაპტერი დაკავშირებულია'}</Text>
@@ -46,6 +48,12 @@ function Adapter() {
   }
   return (
     <View style={s.card}>
+      {obd.status === 'waiting' && (
+        <>
+          <Text style={s.ok}>აპი ბოლო ადაპტერს ელოდება</Text>
+          <Button label="ლოდინის შეწყვეტა" onPress={obd.disconnect} />
+        </>
+      )}
       <View style={s.row}>
         <View style={s.half}>
           <Button label="Wi-Fi" primary={settings.link === 'wifi'} selected={settings.link === 'wifi'} onPress={() => setSettings({ ...settings, link: 'wifi' })} />

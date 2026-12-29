@@ -2,6 +2,8 @@ import type { Transport } from './transport';
 
 /** A small ELM327 on an 11-bit CAN car. Used by demo mode and by the tests. */
 export class ElmSimulator {
+  /** Set to false to switch the simulated car off. */
+  ignition = true;
   private headers = false;
   private echo = true;
   private cleared = false;
@@ -23,9 +25,11 @@ export class ElmSimulator {
     }
     if (cmd === 'ATE0') this.echo = false;
     if (cmd === 'ATH0' || cmd === 'ATH1') this.headers = cmd === 'ATH1';
-    if (cmd === 'ATRV') return '14.1V';
+    if (cmd === 'ATRV') return this.ignition ? '14.1V' : '12.4V';
     if (cmd === 'ATDPN') return 'A6';
     if (cmd.startsWith('AT')) return 'OK';
+
+    if (!this.ignition) return 'UNABLE TO CONNECT';
 
     const t = (Date.now() - this.started) / 1000;
     const rpm = Math.round((1500 + 900 * Math.sin(t / 3)) * 4);

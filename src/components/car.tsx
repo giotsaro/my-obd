@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { Linking, Text, TextInput, View } from 'react-native';
 import type { FuelUse } from '../obd/fuel';
-import { PIDS, type Pid } from '../obd/pids';
+import { FUEL_LEVEL_PID, PIDS, type Pid } from '../obd/pids';
 import type { SavedCar } from '../useObd';
 import { useVehicle } from '../useVehicle';
+import type { Place } from '../parking';
 import { vehicleName } from '../vehicle';
+import { warnings } from '../warnings';
 import { Button, C, formatTime, s } from './ui';
 
 export function Car({ vin, demo }: { vin?: string; demo: boolean }) {
@@ -66,6 +68,7 @@ export function Readings({ pids, values, fuel, showFuel }: { pids: Pid[]; values
 export function LastCar({ car }: { car: SavedCar }) {
   return (
     <>
+      <Warnings voltage={car.voltage} fuelPercent={car.values[FUEL_LEVEL_PID]} />
       <View style={s.card}>
         <Text style={s.dim}>ბოლო მანქანა · {formatTime(car.at)}</Text>
         <Car vin={car.vin} demo={false} />
@@ -75,5 +78,20 @@ export function LastCar({ car }: { car: SavedCar }) {
       </View>
       <Readings pids={PIDS.filter((p) => p.pid in car.values)} values={car.values} fuel={car.fuel} showFuel={!!car.fuel} />
     </>
+  );
+}
+
+export function Warnings({ voltage, fuelPercent }: { voltage?: number; fuelPercent?: number }) {
+  return warnings(voltage, fuelPercent).map((w) => <Text key={w} style={s.warning} accessibilityRole="alert">{w}</Text>);
+}
+
+export function Parked({ place }: { place: Place }) {
+  const url = `https://maps.apple.com/?ll=${place.latitude},${place.longitude}&q=${encodeURIComponent('ჩემი მანქანა')}`;
+  return (
+    <View style={s.card}>
+      <Text style={s.heading}>სად დგას მანქანა</Text>
+      <Text style={s.dim}>{formatTime(place.at)}</Text>
+      <Button label="რუკაზე ნახვა" onPress={() => Linking.openURL(url).catch(() => {})} />
+    </View>
   );
 }

@@ -12,6 +12,10 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Label>კოდები</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="exclamationmark.triangle.fill" />
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="trips">
+        <NativeTabs.Trigger.Label>მგზავრობა</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="road.lanes" />
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="connect">
         <NativeTabs.Trigger.Label>დაკავშირება</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="wifi" />

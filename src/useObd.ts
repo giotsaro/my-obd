@@ -1,31 +1,53 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { readCar, waitForCar } from './drive';
 import { Elm327, type ScanResult } from './obd/elm327';
 import type { FuelUse } from './obd/fuel';
-import { SPEED_PID, type Pid } from './obd/pids';
+import type { Pid } from './obd/pids';
 import { ObdError } from './obd/protocol';
 import { createDemoTransport } from './obd/simulator';
 import { createBleLink, stopBleScan } from './obd/ble';
 import { createBleTransport, NotElmError } from './obd/gatt';
 import { createTcpTransport } from './obd/tcp';
+import { allowParking, startFollowing, stopFollowing, type Place } from './parking';
+import { useTrips } from './useTrips';
 
 type Ble = { id: string; name?: string };
-/** `ble` is the Bluetooth adapter used last. */
-export type Settings = { link: 'wifi' | 'ble'; host: string; port: string; ble?: Ble };
+export type Settings = {
+  /** What the connection page shows. */
+  link: 'wifi' | 'ble';
+  host: string;
+  port: string;
+  /** The Bluetooth adapter tried last. */
+  ble?: Ble;
+  /** Connect without being asked, to `known`: the last adapter that a car answered through. */
+  auto: boolean;
+  known?: 'wifi' | Ble;
+  /** Remember where the car was left. */
+  parking: boolean;
+};
 export type Target = 'demo' | 'wifi' | Ble;
 export type SavedScan = ScanResult & { at: string; vin?: string };
 /** What was read from the last real car, kept for after the link is gone. */
 export type SavedCar = { at: string; vin?: string; adapter: string; voltage?: number; values: Record<number, number>; fuel?: FuelUse };
-type Status = 'idle' | 'connecting' | 'connected';
+/**
+ * waiting: looking for the known adapter without being asked.
+ * asleep: the adapter is connected, the car is switched off.
+ */
+type Status = 'idle' | 'waiting' | 'connecting' | 'asleep' | 'connected';
 
-const DEFAULTS: Settings = { link: 'wifi', host: '192.168.0.10', port: '35000' };
+const DEFAULTS: Settings = { link: 'wifi', host: '192.168.0.10', port: '35000', auto: true, parking: false };
 const SETTINGS_KEY = 'settings';
 const SCANS_KEY = 'scans';
 const CAR_KEY = 'lastCar';
 const SAVE_EVERY_MS = 5000;
 const MAX_SCANS = 50;
-const POLL_PAUSE_MS = 150;
-const SPEED_PAUSE_MS = 50;
+const PARKED_KEY = 'parked';
+/** Soon enough that iOS has not paused the app yet: from then on it waits for a Bluetooth adapter by itself. */
+const FIRST_RETRY_MS = 1000;
+const RETRY_MS = 5000;
+const MAX_RETRY_MS = 60000;
 
 export function explain(e: unknown, bluetooth: boolean): string {
   switch (e instanceof ObdError ? e.code : undefined) {
@@ -56,8 +78,10 @@ export function explain(e: unknown, bluetooth: boolean): string {
   }
 }
 
+const codesOf = (s: ScanResult) => JSON.stringify([s.stored, s.pending, s.permanent ?? []].map((c) => [...c].sort()));
+
 export function useObd() {
-  const [settings, setSettings] = useState(DEFAULTS);
+  const [settings, setSettingsState] = useState(DEFAULTS);
   const [status, setStatus] = useState<Status>('idle');
   const [demo, setDemo] = useState(false);
   const [error, setError] = useState<string>();
@@ -69,140 +93,285 @@ export function useObd() {
   const [scans, setScans] = useState<SavedScan[]>([]);
   const [scan, setScan] = useState<SavedScan>();
   const [lastCar, setLastCar] = useState<SavedCar>();
+  const [parked, setParked] = useState<Place>();
   const [busy, setBusy] = useState<'scan' | 'clear'>();
+  const { trips, begin: beginTrip, add: addToTrip, end: endTrip } = useTrips();
+
   const elm = useRef<Elm327>(undefined);
   const speedOnly = useRef(false);
+  // A connection outlives many renders, so it reads these instead of the state of the render it began in.
+  const settingsNow = useRef(DEFAULTS);
+  const scansNow = useRef<SavedScan[]>([]);
+  /** Set by "disconnect": the app must not reconnect against the person's wish. */
+  const paused = useRef(false);
+  const wish = useRef(false);
+  const retry = useRef<{ timer?: ReturnType<typeof setTimeout>; count: number }>({ count: 0 });
 
-  useEffect(() => {
-    AsyncStorage.getItem(SETTINGS_KEY).then((s) => s && setSettings({ ...DEFAULTS, ...JSON.parse(s) }));
-    AsyncStorage.getItem(SCANS_KEY).then((s) => s && setScans(JSON.parse(s)));
-    AsyncStorage.getItem(CAR_KEY).then((s) => s && setLastCar(JSON.parse(s)));
-    return () => elm.current?.close();
+  const setSettings = useCallback((next: Settings, store = false) => {
+    settingsNow.current = next;
+    setSettingsState(next);
+    if (store) AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next)).catch(() => {});
   }, []);
 
-  /** Asks for nothing but the speed, so that it updates as fast as the adapter can. */
-  const setSpeedOnly = useCallback((on: boolean) => {
-    speedOnly.current = on;
-  }, []);
-
-  const disconnect = useCallback(() => {
-    const e = elm.current;
-    elm.current = undefined;
-    e?.close();
-    setStatus('idle');
-  }, []);
+  const storeScan = (result: SavedScan) => {
+    scansNow.current = [result, ...scansNow.current].slice(0, MAX_SCANS);
+    setScans(scansNow.current);
+    AsyncStorage.setItem(SCANS_KEY, JSON.stringify(scansNow.current)).catch(() => {});
+  };
 
   const saveCar = (c: SavedCar) => {
     setLastCar(c);
     AsyncStorage.setItem(CAR_KEY, JSON.stringify(c)).catch(() => {});
   };
 
-  const poll = async (e: Elm327, isDemo: boolean) => {
-    const seen: SavedCar = { at: new Date().toISOString(), vin: e.vin, adapter: e.adapter, values: {} };
-    const save = () => !isDemo && saveCar({ ...seen, values: { ...seen.values } });
-    save();
-    let savedAt = 0;
-    while (elm.current === e) {
-      const speed = speedOnly.current && e.pids.find((p) => p.pid === SPEED_PID);
-      if (speed) {
-        const v = await e.read(speed).catch(() => undefined);
-        if (elm.current === e) setValues((old) => ({ ...old, [SPEED_PID]: v }));
-        // Lets the screen draw even if the adapter answers at once.
-        await new Promise((r) => setTimeout(r, SPEED_PAUSE_MS));
-        continue;
-      }
-      for (const pid of e.pids) {
-        if (elm.current !== e || speedOnly.current) break;
-        // One unanswered reading blanks its tile; a dead link ends the loop through onDisconnect.
-        const v = await e.read(pid).catch(() => undefined);
-        if (v !== undefined) {
-          seen.values[pid.pid] = v;
-          seen.at = new Date().toISOString();
-        }
-        if (elm.current === e) setValues((old) => ({ ...old, [pid.pid]: v }));
-        // Right after the speed, so that both belong to the same moment.
-        if (pid.pid === SPEED_PID && e.fuelSource) {
-          const f = await e.readFuel(v).catch(() => undefined);
-          if (f) seen.fuel = f;
-          if (elm.current === e) setFuel(f);
-        }
-      }
-      const v = await e.voltage().catch(() => undefined);
-      if (v !== undefined) seen.voltage = v;
-      if (elm.current === e) setVoltage(v);
-      if (Date.now() - savedAt >= SAVE_EVERY_MS) {
-        save();
-        savedAt = Date.now();
-      }
-      await new Promise((r) => setTimeout(r, POLL_PAUSE_MS));
+  /** Asks for nothing but the speed, so that it updates as fast as the adapter can. */
+  const setSpeedOnly = useCallback((on: boolean) => {
+    speedOnly.current = on;
+  }, []);
+
+  /** Checks for trouble codes without being asked. Only a change is worth a line in the history. */
+  const checkHealth = async (e: Elm327, isDemo: boolean) => {
+    setBusy('scan');
+    try {
+      const result: SavedScan = { ...(await e.scan()), at: new Date().toISOString(), vin: e.vin };
+      if (elm.current !== e) return;
+      setScan(result);
+      const before = scansNow.current.find((x) => x.vin === e.vin);
+      if (!isDemo && (!before || codesOf(before) !== codesOf(result))) storeScan(result);
+    } catch {
+      // The person can still read them by hand, and sees the error then.
+    } finally {
+      setBusy(undefined);
     }
-    // Unless another car is being connected already, keep the very last readings.
-    if (!elm.current) save();
   };
 
-  /** Resolves to true once the car answers. */
-  const connect = async (target: Target): Promise<boolean> => {
-    const useDemo = target === 'demo';
+  /** From the moment the car answers until it is switched off or the link ends. */
+  const useCar = async (e: Elm327, isDemo: boolean): Promise<'off' | 'closed'> => {
+    const active = () => elm.current === e;
+    const seen: SavedCar = { at: new Date().toISOString(), vin: e.vin, adapter: e.adapter, values: {} };
+    const save = () => !isDemo && saveCar({ ...seen, values: { ...seen.values } });
+    let savedAt = 0;
+    setValues({});
+    setFuel(undefined);
+    setVoltage(undefined);
+    setScan(undefined);
+    setCar({ vin: e.vin, adapter: e.adapter, pids: e.pids, hasFuel: !!e.fuelSource });
+    setError(undefined);
+    setStatus('connected');
+    const follow = !isDemo && settingsNow.current.parking;
+    if (!isDemo) {
+      save();
+      await beginTrip(e.vin);
+      if (follow) await startFollowing().catch(() => {});
+    }
+    await checkHealth(e, isDemo);
+
+    const why = await readCar(e, {
+      active,
+      speedOnly: () => speedOnly.current,
+      background: () => AppState.currentState !== 'active',
+      onValue: (pid, v) => {
+        if (v !== undefined) {
+          seen.values[pid] = v;
+          seen.at = new Date().toISOString();
+        }
+        setValues((old) => ({ ...old, [pid]: v }));
+      },
+      onFuel: (f) => {
+        if (f) seen.fuel = f;
+        setFuel(f);
+      },
+      onVoltage: (v) => {
+        if (v !== undefined) seen.voltage = v;
+        setVoltage(v);
+      },
+      onSample: (x) => !isDemo && addToTrip(x),
+      onRound: () => {
+        if (Date.now() - savedAt < SAVE_EVERY_MS) return;
+        save();
+        savedAt = Date.now();
+      },
+    });
+
+    if (!isDemo) {
+      endTrip();
+      if (follow) {
+        const place = await stopFollowing().catch(() => undefined);
+        if (place) {
+          setParked(place);
+          AsyncStorage.setItem(PARKED_KEY, JSON.stringify(place)).catch(() => {});
+        }
+      }
+      // Unless another car is being connected already, keep the very last readings.
+      if (!elm.current || active()) save();
+    }
+    return why;
+  };
+
+  /** Goes on for as long as the adapter is connected: the car may be switched off and on again. */
+  const stay = async (e: Elm327, isDemo: boolean, carIsOn: boolean) => {
+    const active = () => elm.current === e;
+    let on = carIsOn;
+    while (active()) {
+      if (on && (await useCar(e, isDemo)) === 'closed') return;
+      if (!active()) return;
+      setStatus('asleep');
+      on = await waitForCar(e, {
+        active,
+        takeWish: () => {
+          const w = wish.current;
+          wish.current = false;
+          return w;
+        },
+      });
+    }
+  };
+
+  /** Resolves to true once the car answers, or, without being asked (`auto`), once the adapter does. */
+  const connect = async (target: Target, auto = false): Promise<boolean> => {
+    const isDemo = target === 'demo';
     const bluetooth = typeof target === 'object';
-    const host = settings.host.trim();
-    const port = Number(settings.port);
+    const host = settingsNow.current.host.trim();
+    const port = Number(settingsNow.current.port);
     if (target === 'wifi' && (!host || !Number.isInteger(port) || port < 1 || port > 65535)) {
       setError('შეამოწმეთ IP მისამართი და პორტი.');
       return false;
     }
-    setError(undefined);
-    setReport(undefined);
-    setScan(undefined);
-    setValues({});
-    setFuel(undefined);
-    setVoltage(undefined);
-    setCar(undefined);
-    setDemo(useDemo);
-    setStatus('connecting');
-    if (!useDemo) {
-      const next: Settings = bluetooth ? { ...settings, link: 'ble', ble: { id: target.id, name: target.name } } : { ...settings, link: 'wifi' };
-      setSettings(next);
-      AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+    clearTimeout(retry.current.timer);
+    const old = elm.current;
+    elm.current = undefined;
+    old?.close();
+    paused.current = false;
+    if (!auto) {
+      setError(undefined);
+      setReport(undefined);
+      retry.current.count = 0;
+      if (!isDemo) {
+        const now = settingsNow.current;
+        setSettings(bluetooth ? { ...now, link: 'ble', ble: { id: target.id, name: target.name } } : { ...now, link: 'wifi' }, true);
+      }
+      if (bluetooth) stopBleScan();
     }
-    if (bluetooth) stopBleScan();
+    setDemo(isDemo);
+    setStatus(auto ? 'waiting' : 'connecting');
 
     const e = new Elm327(
-      useDemo ? createDemoTransport() : bluetooth ? createBleTransport(createBleLink(target)) : createTcpTransport(host, port),
+      isDemo ? createDemoTransport() : bluetooth ? createBleTransport(createBleLink(target), auto) : createTcpTransport(host, port),
     );
     elm.current = e;
     e.onDisconnect = () => {
       if (elm.current !== e) return;
       elm.current = undefined;
       setStatus('idle');
-      setError(explain(new ObdError('DISCONNECTED'), bluetooth));
+      if (!auto || AppState.currentState === 'active') setError(explain(new ObdError('DISCONNECTED'), bluetooth));
+      connectAgain();
     };
     try {
-      await e.connect();
+      if (auto) await e.openAdapter();
+      else await e.connect();
       if (elm.current !== e) {
         e.close();
         return false;
       }
-      setCar({ vin: e.vin, adapter: e.adapter, pids: e.pids, hasFuel: !!e.fuelSource });
-      setStatus('connected');
-      poll(e, useDemo);
+      retry.current.count = 0;
+      if (auto) wish.current = AppState.currentState === 'active';
+      else if (!isDemo) setSettings({ ...settingsNow.current, known: bluetooth ? { id: target.id, name: target.name } : 'wifi' }, true);
+      stay(e, isDemo, !auto);
       return true;
     } catch (err) {
       if (elm.current !== e) return false;
       elm.current = undefined;
       setStatus('idle');
-      setError(explain(err, bluetooth));
-      if (err instanceof NotElmError) setReport(err.report);
+      if (!auto) {
+        setError(explain(err, bluetooth));
+        if (err instanceof NotElmError) setReport(err.report);
+      }
+      connectAgain();
       return false;
     }
   };
 
-  const runScan = async (e: Elm327) => {
-    const result: SavedScan = { ...(await e.scan()), at: new Date().toISOString(), vin: e.vin };
-    setScan(result);
-    if (demo) return;
-    const next = [result, ...scans].slice(0, MAX_SCANS);
-    setScans(next);
-    await AsyncStorage.setItem(SCANS_KEY, JSON.stringify(next));
+  /** Looks for the known adapter again, less and less often. Over Bluetooth iOS itself waits for it, even with the app closed. */
+  const connectAgain = () => {
+    const { auto, known } = settingsNow.current;
+    clearTimeout(retry.current.timer);
+    if (!auto || !known || paused.current || elm.current) return;
+    const n = retry.current.count++;
+    const delay = n === 0 ? FIRST_RETRY_MS : Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** (n - 1));
+    setStatus('waiting');
+    retry.current.timer = setTimeout(() => {
+      // Wi-Fi cannot be used in the background: the next try is when the app is opened.
+      if (!elm.current && (typeof known === 'object' || AppState.currentState === 'active')) connect(known, true);
+    }, delay);
+  };
+
+  const start = useRef(() => {});
+  start.current = () => {
+    const { auto, known } = settingsNow.current;
+    if (elm.current) {
+      // The app was opened: worth one question to the car, even if its battery is resting.
+      wish.current = true;
+    } else if (auto && known && !paused.current) {
+      retry.current.count = 0;
+      connect(known, true);
+    }
+  };
+
+  useEffect(() => {
+    const read = async <T,>(key: string, use: (v: T) => void) => {
+      const s = await AsyncStorage.getItem(key).catch(() => null);
+      if (s) use(JSON.parse(s));
+    };
+    (async () => {
+      await Promise.all([
+        read<Settings>(SETTINGS_KEY, (v) => setSettings({ ...DEFAULTS, ...v })),
+        read<SavedScan[]>(SCANS_KEY, (v) => {
+          scansNow.current = v;
+          setScans(v);
+        }),
+        read(CAR_KEY, setLastCar),
+        read(PARKED_KEY, setParked),
+      ]);
+      // Left over if iOS ended the app during a drive.
+      if (!elm.current) await stopFollowing().catch(() => {});
+      start.current();
+    })();
+    const app = AppState.addEventListener('change', (s) => s === 'active' && start.current());
+    return () => {
+      app.remove();
+      clearTimeout(retry.current.timer);
+      elm.current?.close();
+    };
+  }, [setSettings]);
+
+  const disconnect = useCallback(() => {
+    const e = elm.current;
+    elm.current = undefined;
+    paused.current = true;
+    clearTimeout(retry.current.timer);
+    e?.close();
+    setStatus('idle');
+  }, []);
+
+  const setAuto = (auto: boolean) => {
+    setSettings({ ...settingsNow.current, auto }, true);
+    if (auto) {
+      paused.current = false;
+      if (!elm.current) start.current();
+    } else if (status === 'waiting') disconnect();
+  };
+
+  const setParking = async (parking: boolean) => {
+    if (parking && !(await allowParking().catch(() => false))) {
+      setError('აპს მდებარეობაზე წვდომა არ აქვს. ჩართეთ: პარამეტრები → კონფიდენციალურობა → მდებარეობის სერვისები → ჩემი OBD.');
+      return;
+    }
+    setSettings({ ...settingsNow.current, parking }, true);
+  };
+
+  /** Asks a car that seems switched off right now. */
+  const tryCar = () => {
+    wish.current = true;
   };
 
   const act = async (kind: 'scan' | 'clear') => {
@@ -212,13 +381,18 @@ export function useObd() {
     setError(undefined);
     try {
       if (kind === 'clear') await e.clearDtcs();
-      await runScan(e);
+      const result: SavedScan = { ...(await e.scan()), at: new Date().toISOString(), vin: e.vin };
+      setScan(result);
+      if (!demo) storeScan(result);
     } catch (err) {
-      if (elm.current === e) setError(explain(err, settings.link === 'ble'));
+      if (elm.current === e) setError(explain(err, settingsNow.current.link === 'ble'));
     } finally {
       setBusy(undefined);
     }
   };
 
-  return { settings, setSettings, status, demo, error, report, car, values, fuel, voltage, scan, scans, lastCar, busy, connect, disconnect, act, setSpeedOnly };
+  return {
+    settings, setSettings, setAuto, setParking, status, demo, error, report, car, values, fuel, voltage, scan, scans, lastCar, trips, parked, busy,
+    connect, disconnect, tryCar, act, setSpeedOnly,
+  };
 }

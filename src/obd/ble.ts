@@ -5,10 +5,16 @@ import { ObdError } from './protocol';
 /** Includes the time to answer the iPhone's permission question. */
 const READY_TIMEOUT_MS = 60000;
 const SCAN_SECONDS = 12;
+/** Lets iOS start the app again when the adapter it waits for comes into range. */
+const RESTORE_KEY = 'my-obd';
+/** Time for iOS to report the end of a link, so that the next one does not take it for its own. */
+const CLOSE_MS = 300;
+
+let closing: Promise<void> = Promise.resolve();
 
 /** Starts Bluetooth, which asks for permission the first time, and waits until it can be used. */
 async function ready(): Promise<void> {
-  await BleManager.start({ showAlert: false });
+  await BleManager.start({ showAlert: false, restoreIdentifierKey: RESTORE_KEY });
   const state = await new Promise<string>((resolve) => {
     const done = (s: string) => {
       if (s === 'unknown' || s === 'resetting') return;
@@ -61,6 +67,7 @@ export function createBleLink({ id, name }: { id: string; name?: string }): Gatt
     onClose: () => {},
     connect: async () => {
       await ready();
+      await closing;
       if (closed) throw new ObdError('DISCONNECTED');
       subs = [
         BleManager.onDisconnectPeripheral((e) => {
@@ -86,7 +93,9 @@ export function createBleLink({ id, name }: { id: string; name?: string }): Gatt
       closed = true;
       release();
       // On iOS this also cancels a connection attempt, which would otherwise wait forever.
-      BleManager.disconnect(id).catch(() => {});
+      closing = BleManager.disconnect(id)
+        .catch(() => {})
+        .then(() => new Promise((r) => setTimeout(r, CLOSE_MS)));
     },
   };
   return link;

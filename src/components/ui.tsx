@@ -41,6 +41,7 @@ export const s = StyleSheet.create({
   dim: { color: C.dim, fontSize: 13, lineHeight: 18 },
   ok: { color: C.green, fontSize: 15, fontWeight: '600' },
   error: { color: C.text, backgroundColor: '#4A1F1D', borderRadius: 12, padding: 14, fontSize: 15, lineHeight: 21 },
+  warning: { color: C.bg, backgroundColor: '#FFC24B', borderRadius: 12, padding: 14, fontSize: 15, lineHeight: 21 },
   card: { backgroundColor: C.card, borderRadius: 14, padding: 16, gap: 10 },
   report: { color: C.dim, fontSize: 12, lineHeight: 17, fontFamily: 'Menlo' },
   half: { flex: 1 },

@@ -7,18 +7,20 @@ export type Pid = {
   decode: (b: number[]) => number;
 };
 
+export const RPM_PID = 0x0c;
 export const SPEED_PID = 0x0d;
+export const FUEL_LEVEL_PID = 0x2f;
 
 const percent = (b: number[]) => (b[0] * 100) / 255;
 const temp = (b: number[]) => b[0] - 40;
 
 export const PIDS: Pid[] = [
-  { pid: 0x0c, bytes: 2, label: 'ძრავის ბრუნი', unit: 'ბრ/წთ', digits: 0, decode: (b) => (b[0] * 256 + b[1]) / 4 },
+  { pid: RPM_PID, bytes: 2, label: 'ძრავის ბრუნი', unit: 'ბრ/წთ', digits: 0, decode: (b) => (b[0] * 256 + b[1]) / 4 },
   { pid: SPEED_PID, bytes: 1, label: 'სიჩქარე', unit: 'კმ/სთ', digits: 0, decode: (b) => b[0] },
   { pid: 0x05, bytes: 1, label: 'გამაგრილებელი', unit: '°C', digits: 0, decode: temp },
   { pid: 0x04, bytes: 1, label: 'ძრავის დატვირთვა', unit: '%', digits: 0, decode: percent },
   { pid: 0x11, bytes: 1, label: 'დროსელი', unit: '%', digits: 0, decode: percent },
-  { pid: 0x2f, bytes: 1, label: 'საწვავი ავზში', unit: '%', digits: 0, decode: percent },
+  { pid: FUEL_LEVEL_PID, bytes: 1, label: 'საწვავი ავზში', unit: '%', digits: 0, decode: percent },
   { pid: 0x5b, bytes: 1, label: 'ჰიბრიდის ბატარეა', unit: '%', digits: 0, decode: percent },
   { pid: 0x42, bytes: 2, label: 'ბლოკის ძაბვა', unit: 'V', digits: 1, decode: (b) => (b[0] * 256 + b[1]) / 1000 },
   { pid: 0x0f, bytes: 1, label: 'შემშვები ჰაერი', unit: '°C', digits: 0, decode: temp },

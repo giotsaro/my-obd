@@ -56,11 +56,22 @@ appId: com.myobd.app
 - extendedWaitUntil:
     visible: "KIA Niro 2019"
     timeout: 30000
+# Nothing is tapped: the app must find the adapter it knows by itself.
+- extendedWaitUntil:
+    visible: "დაკავშირებულია"
+    timeout: 30000
+- assertVisible: "შეცდომის კოდები: 3"
+- tapOn: "მგზავრობა"
+- extendedWaitUntil:
+    visible: ".*კმ.*"
+    timeout: 60000
+- takeScreenshot: shots/trips
 - tapOn: "კოდები"
 - scrollUntilVisible:
     element: "P0420"
 # A simulator has no Bluetooth, so this only shows that the native module loads and answers.
 - tapOn: "დაკავშირება"
+- tapOn: "გათიშვა"
 - tapOn: "Bluetooth"
 - tapOn: "ადაპტერის ძებნა"
 - extendedWaitUntil:

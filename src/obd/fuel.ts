@@ -7,7 +7,7 @@ export const FUEL_TYPE = 0x51;
 
 export type FuelSource = 'rate' | 'maf';
 /** `estimated` marks a figure worked out from air flow. */
-export type FuelUse = { litres: number; per: '100km' | 'hour'; estimated: boolean };
+export type FuelUse = { litresPerHour: number; litres: number; per: '100km' | 'hour'; estimated: boolean };
 
 const GASOLINE = 1;
 const AIR_FUEL_RATIO = 14.7;
@@ -39,6 +39,6 @@ export function litresPerHourFromAir(gramsPerSecond: number, lambda = 1): number
 export function fuelUse(litresPerHour: number, speedKmh: number | undefined, source: FuelSource): FuelUse {
   const estimated = source === 'maf';
   return speedKmh !== undefined && speedKmh >= MIN_SPEED_KMH
-    ? { litres: (litresPerHour / speedKmh) * 100, per: '100km', estimated }
-    : { litres: litresPerHour, per: 'hour', estimated };
+    ? { litresPerHour, litres: (litresPerHour / speedKmh) * 100, per: '100km', estimated }
+    : { litresPerHour, litres: litresPerHour, per: 'hour', estimated };
 }

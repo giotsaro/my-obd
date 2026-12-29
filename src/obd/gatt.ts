@@ -76,8 +76,11 @@ function within<T>(work: Promise<T>, ms: number): Promise<T> {
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-/** Finds the adapter's serial port by asking on each known one, then carries text over it. */
-export function createBleTransport(link: GattLink): Transport {
+/**
+ * Finds the adapter's serial port by asking on each known one, then carries text over it.
+ * A `patient` one waits for the adapter to come into range, however long that takes.
+ */
+export function createBleTransport(link: GattLink, patient = false): Transport {
   let closed = false;
   let port: { notify: GattCharacteristic; write: GattCharacteristic } | undefined;
   /** While the port is being looked for: everything the device says. */
@@ -160,7 +163,7 @@ export function createBleTransport(link: GattLink): Transport {
         } else heard?.({ service, uuid }, bytes);
       };
       try {
-        const all = await Promise.race([within(link.connect(), CONNECT_TIMEOUT_MS), dropped]);
+        const all = await Promise.race([patient ? link.connect() : within(link.connect(), CONNECT_TIMEOUT_MS), dropped]);
         stopIfClosed();
         port = await Promise.race([findPort(all), dropped]);
         stopIfClosed();
