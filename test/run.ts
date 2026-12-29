@@ -100,7 +100,7 @@ test('full session over TCP', async () => {
   const elm = new Elm327(nodeTcp(s.port));
   await elm.connect();
   assert.equal(elm.adapter, 'ELM327 v1.5');
-  assert.equal(elm.vin, 'DEMO0000000000001');
+  assert.equal(elm.vin, 'DEM00000000000001');
   assert.ok(elm.pids.some((p) => p.pid === 0x0c) && elm.pids.some((p) => p.pid === 0x5b));
   // Concurrent callers must be serialised on the one link.
   const values = await Promise.all(elm.pids.map((p) => elm.read(p)));
@@ -267,7 +267,7 @@ test('waits for the car without asking its bus anything, then connects', async (
   assert.ok(!asked.some((c) => /^0/.test(c)), 'the sleeping car was asked something');
   sim.ignition = true;
   assert.equal(await waiting, true);
-  assert.equal(elm.vin, 'DEMO0000000000001');
+  assert.equal(elm.vin, 'DEM00000000000001');
 });
 
 test('tries a car with a resting battery when asked to', async () => {
@@ -440,7 +440,7 @@ async function clearing(change: { command?: Partial<ClearCommand>; prepare?: (si
   sim.reply = (cmd) => change.reply?.(cmd) ?? plain(cmd);
   await elm.openCar();
   const command: ClearCommand = {
-    id: '1', type: 'clear', vin: 'DEMO0000000000001', codes: ['P0420', 'P0171'],
+    id: '1', type: 'clear', vin: 'DEM00000000000001', codes: ['P0420', 'P0171'],
     deadline: Date.now() + 60000, ...change.command,
   };
   let kept = 0;
@@ -547,4 +547,17 @@ test('does what the site asks once, and answers later if it cannot now', async (
   await doCommands(c);
   assert.deepEqual([ran, tries.b.answer!.reason, posts.length], [1, 'no_answer', 2]);
   server.close();
+});
+
+test('takes the VIN on the second try, and none rather than a wrong one', async () => {
+  const { sim, elm } = await car();
+  const plain = sim.reply.bind(sim);
+  let garbled = 1;
+  sim.reply = (cmd) => (cmd === '0902' && garbled-- > 0 ? 'NO DATA\r\r>' : plain(cmd));
+  await elm.openCar();
+  assert.equal(elm.vin, 'DEM00000000000001');
+  // The adapter is moved to a car that has none.
+  garbled = Infinity;
+  await elm.openCar();
+  assert.equal(elm.vin, undefined);
 });

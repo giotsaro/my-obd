@@ -31,6 +31,13 @@ export async function load<T>(key: string): Promise<T | undefined> {
 
 export const loadRoute = async (start: string) => (await load<RoutePoint[]>(routeKey(start))) ?? [];
 
+/** Where each car was left. */
+export async function loadParked(): Promise<ParkedCar[]> {
+  const saved = await load<ParkedCar | ParkedCar[]>(PARKED_KEY);
+  // Earlier versions knew one car.
+  return saved ? (Array.isArray(saved) ? saved : [saved]) : [];
+}
+
 export async function addReading(r: SavedReading): Promise<void> {
   const all = (await load<SavedReading[]>(READINGS_KEY)) ?? [];
   await AsyncStorage.setItem(READINGS_KEY, JSON.stringify([r, ...all].slice(0, MAX_READINGS)));
@@ -44,14 +51,14 @@ export async function historyItems(current?: string): Promise<Item[]> {
     load<SavedScan[]>(SCANS_KEY),
     load<CodeLog>(CODES_KEY),
     load<SavedReading[]>(READINGS_KEY),
-    load<ParkedCar>(PARKED_KEY),
+    loadParked(),
     Promise.all(names.map(async (k) => ({ vin: k.slice(VEHICLE_PREFIX.length), ...(await load<Vehicle>(k)) }))),
   ]);
   const dated = <T extends { at: string; vin?: string }>(list: Item['list'], all: T[], body: (x: T) => object): Item[] =>
     all.map((x) => ({ list, id: x.at, key: `${x.vin ?? ''} ${x.at}`, mark: '1', body: async () => body(x) }));
   return [
     ...cars.map((c): Item => ({ list: 'cars', id: c.vin, key: c.vin, mark: JSON.stringify(c), body: async () => c })),
-    ...dated('parked', parked ? [parked] : [], ({ latitude, longitude, at, vin }) => ({ lat: latitude, lon: longitude, at, vin })),
+    ...dated('parked', parked, ({ latitude, longitude, at, vin }) => ({ lat: latitude, lon: longitude, at, vin })),
     ...dated('scans', scans ?? [], ({ freezeFrame, ...scan }) => scan),
     ...(codes?.events ?? []).map((c): Item => ({
       list: 'codes', id: `${c.firstSeen} ${c.code}`, key: `${c.vin ?? ''} ${c.firstSeen} ${c.code}`, mark: c.updated, body: async () => c,

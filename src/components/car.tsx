@@ -3,14 +3,16 @@ import { Linking, Text, TextInput, View } from 'react-native';
 import type { FuelUse } from '../obd/fuel';
 import { FUEL_LEVEL_PID, PIDS, type Pid } from '../obd/pids';
 import type { SavedCar } from '../useObd';
+import { useObdContext } from '../ObdContext';
 import { useVehicle } from '../useVehicle';
-import type { Place } from '../parking';
+import type { ParkedCar } from '../history';
 import { vehicleName } from '../vehicle';
 import { warnings } from '../warnings';
 import { Button, C, formatTime, s } from './ui';
 
 export function Car({ vin, demo }: { vin?: string; demo: boolean }) {
-  const { state, vehicle, retry, save } = useVehicle(vin, demo);
+  const { onVehicle } = useObdContext();
+  const { state, vehicle, retry, save } = useVehicle(vin, demo, onVehicle);
   const [name, setName] = useState('');
   const [editing, setEditing] = useState(false);
   if (state === 'searching') return <Text style={s.dim}>მანქანის მოდელი იძებნება…</Text>;
@@ -85,11 +87,11 @@ export function Warnings({ voltage, fuelPercent }: { voltage?: number; fuelPerce
   return warnings(voltage, fuelPercent).map((w) => <Text key={w} style={s.warning} accessibilityRole="alert">{w}</Text>);
 }
 
-export function Parked({ place }: { place: Place }) {
-  const url = `https://maps.apple.com/?ll=${place.latitude},${place.longitude}&q=${encodeURIComponent('ჩემი მანქანა')}`;
+export function Parked({ place, name }: { place: ParkedCar; name?: string }) {
+  const url = `https://maps.apple.com/?ll=${place.latitude},${place.longitude}&q=${encodeURIComponent(name ?? 'ჩემი მანქანა')}`;
   return (
     <View style={s.card}>
-      <Text style={s.heading}>სად დგას მანქანა</Text>
+      <Text style={s.heading}>{name ? `სად დგას: ${name}` : 'სად დგას მანქანა'}</Text>
       <Text style={s.dim}>{formatTime(place.at)}</Text>
       <Button label="რუკაზე ნახვა" onPress={() => Linking.openURL(url).catch(() => {})} />
     </View>

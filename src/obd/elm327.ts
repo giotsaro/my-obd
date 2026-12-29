@@ -224,13 +224,15 @@ export class Elm327 {
   }
 
   /** The VIN is a nicety: a car that garbles it must still connect. */
-  private async readVin(): Promise<string | undefined> {
+  private async readVin(again = true): Promise<string | undefined> {
     try {
-      return parseVin(await this.optional('0902'), this.protocol.can);
+      const vin = parseVin(await this.optional('0902'), this.protocol.can);
+      if (vin) return vin;
     } catch (e) {
       if (this.dead) throw e;
-      return undefined;
     }
+    // One garbled reply must not turn a known car into an unknown one.
+    return again ? this.readVin(false) : undefined;
   }
 
   private async dtcs(mode: number): Promise<string[] | undefined> {

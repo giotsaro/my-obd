@@ -11,7 +11,7 @@ import { createDemoTransport } from './obd/simulator';
 import { createBleLink, stopBleScan } from './obd/ble';
 import { createBleTransport, NotElmError } from './obd/gatt';
 import { createTcpTransport } from './obd/tcp';
-import { addReading, CODES_KEY, PARKED_KEY, SCANS_KEY, type ParkedCar, type SavedReading, type SavedScan } from './history';
+import { addReading, CODES_KEY, loadParked, PARKED_KEY, SCANS_KEY, type ParkedCar, type SavedReading, type SavedScan } from './history';
 import { allowParking, startFollowing, stopFollowing } from './parking';
 import { SETTLE_MS, type ClearAnswer } from './remoteClear';
 import { useRemote } from './useRemote';
@@ -100,7 +100,10 @@ export function useObd() {
   const [scans, setScans] = useState<SavedScan[]>([]);
   const [scan, setScan] = useState<SavedScan>();
   const [lastCar, setLastCar] = useState<SavedCar>();
-  const [parked, setParked] = useState<ParkedCar>();
+  const [parked, setParked] = useState<ParkedCar[]>([]);
+  /** The car whose trips and codes the person looks at; undefined: the newest one. */
+  const [viewed, setViewed] = useState<{ vin?: string }>();
+  const [vehiclesChanged, setVehiclesChanged] = useState(0);
   const [codeLog, setCodeLog] = useState<CodeLog>({ events: [], checked: {} });
   const [remoteAnswer, setRemoteAnswer] = useState<ClearAnswer>();
   const [busy, setBusyState] = useState<'scan' | 'clear'>();
@@ -217,6 +220,7 @@ export function useObd() {
     setFuel(undefined);
     setVoltage(undefined);
     setScan(undefined);
+    setViewed(undefined);
     setCar({ vin: e.vin, adapter: e.adapter, pids: e.pids, hasFuel: !!e.fuelSource });
     setError(undefined);
     setStatus('connected');
@@ -278,8 +282,9 @@ export function useObd() {
         const place = await stopFollowing().catch(() => undefined);
         if (place) {
           const here = { ...place, vin: e.vin };
-          setParked(here);
-          AsyncStorage.setItem(PARKED_KEY, JSON.stringify(here)).catch(() => {});
+          const all = [here, ...(await loadParked()).filter((p) => p.vin !== e.vin)];
+          setParked(all);
+          AsyncStorage.setItem(PARKED_KEY, JSON.stringify(all)).catch(() => {});
         }
       }
       // Unless another car is being connected already, keep the very last readings.
@@ -416,7 +421,7 @@ export function useObd() {
           setCodeLog(v);
         }),
         read(CAR_KEY, setLastCar),
-        read(PARKED_KEY, setParked),
+        loadParked().then(setParked),
       ]);
       // Left over if iOS ended the app during a drive.
       if (!elm.current) await stopFollowing().catch(() => {});
@@ -492,7 +497,19 @@ export function useObd() {
     }
   };
 
+  const connectedCar = status === 'connected' && !demo ? car : undefined;
+  const newest = connectedCar ?? lastCar;
+  const cars = [...new Set([...(newest ? [newest.vin] : []), ...trips.map((t) => t.vin), ...scans.map((x) => x.vin), ...parked.map((p) => p.vin)])];
+  const shownVin = viewed ? viewed.vin : newest?.vin;
+  const showCar = (vin?: string) => setViewed({ vin });
+  /** The model of a car has just become known. */
+  const onVehicle = useCallback(() => {
+    setVehiclesChanged((n) => n + 1);
+    site.send();
+  }, [site.send]);
+
   return {
+    cars, shownVin, showCar, onVehicle, vehiclesChanged,
     settings, setSettings, setAuto, setParking, status, demo, error, report, car, values, fuel, voltage, scan, scans, lastCar, trips, parked, site, busy,
     codeLog, remoteAnswer, setRemoteClear, connect, disconnect, tryCar, act, setSpeedOnly,
   };

@@ -11,7 +11,7 @@ export class ElmSimulator {
   private cleared = false;
   private started = Date.now();
 
-  constructor(private vin = 'DEMO0000000000001') {}
+  constructor(private vin = 'DEM00000000000001') {}
 
   reply(cmdRaw: string): string {
     const cmd = cmdRaw.replace(/\s+/g, '').toUpperCase();

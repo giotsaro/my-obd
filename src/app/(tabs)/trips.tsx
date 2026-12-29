@@ -1,4 +1,5 @@
 import { Text, View } from 'react-native';
+import { CarPicker } from '../../components/cars';
 import { formatClock, formatTime, Page, s } from '../../components/ui';
 import { useObdContext } from '../../ObdContext';
 import { averageSpeed, litresPer100, tripHours, type Trip } from '../../trip';
@@ -6,10 +7,12 @@ import { averageSpeed, litresPer100, tripHours, type Trip } from '../../trip';
 const DAY_MS = 24 * 3600000;
 
 export default function Trips() {
-  const { trips } = useObdContext();
+  const { trips: all, shownVin } = useObdContext();
+  const trips = all.filter((t) => t.vin === shownVin);
   const month = trips.filter((t) => Date.now() - Date.parse(t.start) < 30 * DAY_MS);
   return (
     <Page title="მგზავრობა">
+      <CarPicker />
       {trips.length === 0 ? (
         <View style={s.card}>
           <Text style={s.text}>ჩანაწერი ჯერ არ არის. მგზავრობა თავისით ჩაიწერება, როცა აპი მანქანასთან დაკავშირებულია და მანქანა მოძრაობს.</Text>

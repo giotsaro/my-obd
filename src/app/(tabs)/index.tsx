@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { Text, View } from 'react-native';
 import { Car, LastCar, Parked, Readings, Warnings } from '../../components/car';
+import { useCarNames } from '../../components/cars';
 import { Button, Page, s } from '../../components/ui';
 import { FUEL_LEVEL_PID, SPEED_PID } from '../../obd/pids';
 import { useObdContext } from '../../ObdContext';
@@ -8,6 +9,7 @@ import { useObdContext } from '../../ObdContext';
 export default function Home() {
   const obd = useObdContext();
   const router = useRouter();
+  const nameOf = useCarNames(obd.cars);
   const goConnect = () => router.navigate('/connect');
 
   if (obd.status === 'connected') {
@@ -45,7 +47,7 @@ export default function Home() {
           </>
         )}
       </View>
-      {obd.parked && <Parked place={obd.parked} />}
+      {obd.parked.map((p) => <Parked key={p.vin ?? ''} place={p} name={obd.cars.length > 1 ? nameOf(p.vin) : undefined} />)}
       {obd.lastCar && <LastCar car={obd.lastCar} />}
     </Page>
   );

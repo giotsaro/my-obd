@@ -106,7 +106,7 @@ export function parseVin(messages: Message[], can: boolean): string | undefined 
   const parts = messages.filter((m) => m.data[0] === 0x49 && m.data[1] === 0x02);
   const chars = can ? (parts[0]?.data.slice(3) ?? []) : parts.flatMap((m) => m.data.slice(3));
   const vin = String.fromCharCode(...chars.filter((c) => c > 0x20 && c < 0x7f));
-  return vin.length === 17 ? vin : undefined;
+  return /^[A-HJ-NPR-Z0-9]{17}$/.test(vin) ? vin : undefined;
 }
 
 /** PIDs flagged in a "supported PIDs" reply (0100, 0120, ...). */
