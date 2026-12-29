@@ -79,7 +79,7 @@ function Clear({ vin, scan, command, live, poke, reload }: { vin: string; scan: 
     return (
       <div className="card" role="status">
         <h2>წაშლის მოთხოვნა ელოდება ტელეფონს</h2>
-        <p>ძალაშია {clock(command.expires)}-მდე. შესრულდება, თუ ტელეფონი მანქანასთანაა, ადაპტერს უკავშირდება და ინტერნეტი აქვს.</p>
+        <p>ძალაშია {clock(command.expires)}-მდე. შესრულდება, თუ ტელეფონი მანქანასთანაა, აპი გახსნილია, ადაპტერს უკავშირდება და ინტერნეტი აქვს.</p>
         <button onClick={() => api('DELETE', `commands/${command.id}`).then(reload, reload)}>მოთხოვნის გაუქმება</button>
       </div>
     );
@@ -91,6 +91,7 @@ function Clear({ vin, scan, command, live, poke, reload }: { vin: string; scan: 
       {codes.length > 0 && (
         <div className="card">
           {live?.engine === 'running' && <p className="warning">ძრავი ახლა მუშაობს. წასაშლელად გამორთეთ და დატოვეთ მხოლოდ ანთება.</p>}
+          {live?.engine === 'unknown' && <p className="dim">აპი ახლა ვერ ადასტურებს, რომ ძრავი გამორთულია. თუ ეს წაშლის დროსაც ასე იქნება, კოდებს არ წაშლის.</p>}
           <Confirm
             label="კოდების დისტანციური წაშლა…"
             yes="წაშლის მოთხოვნა"
@@ -100,6 +101,7 @@ function Clear({ vin, scan, command, live, poke, reload }: { vin: string; scan: 
               await reload();
             }}
           >
+            <p>აპში დისტანციური წაშლა ჩართული უნდა იყოს და აპი გახსნილი.</p>
             <p>წაიშლება: {codes.join(', ')}. ანთება ჩართული უნდა იყოს, ძრავი კი გამორთული: ამას აპი წაშლის წინ თვითონ შეამოწმებს.</p>
             <p>მანქანიდან წაიშლება კოდებთან შენახული მონაცემებიც, რომლებიც ხელოსანს შეიძლება დასჭირდეს. კოდების ისტორია საიტზე დარჩება. თუ მიზეზი არ აღმოიფხვრა, კოდი დაბრუნდება.</p>
             {!!scan.permanent?.length && <p>მუდმივი კოდი ამით არ წაიშლება: მას მანქანა თვითონ მოხსნის, როცა დარწმუნდება, რომ შეკეთდა.</p>}
