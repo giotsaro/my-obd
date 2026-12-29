@@ -1,5 +1,6 @@
 # Builds an unsigned .ipa. It contains the site's key (the secret SITE_KEY), so do not pass it on. Sign and install it with your own Apple ID (for example with Sideloadly).
 name: iOS
+# A Mac minute is ten times dearer than a Linux one, so check with npm test and npm run typecheck before starting this.
 on: workflow_dispatch
 permissions:
   contents: read
@@ -14,7 +15,6 @@ jobs:
       - name: Build the site connection in
         run: npx tsx scripts/build-in-site.ts
         env: { SITE_KEY: "${{ secrets.SITE_KEY }}" }
-      - run: npm run typecheck && npm test
       - run: npx expo prebuild --platform ios
       - name: Build
         run: |
