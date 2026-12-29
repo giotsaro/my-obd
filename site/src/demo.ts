@@ -1,4 +1,4 @@
-import type { Car, CarData, Command, Point, Trip } from './types';
+import type { Car, CarData, Command, Live, Point, Trip } from './types';
 
 /**
  * The example at /?demo. It takes the place of the server: everything is made up here in the browser, nothing is
@@ -54,12 +54,14 @@ function makeTrip(daysAgo: number, hour: number, route: number, minutes: number,
   };
 }
 
-const trips = [1, 2, 3, 5, 6, 8, 9, 10, 13, 15, 16, 19, 22, 24, 27, 33, 41]
-  .flatMap((d) => [makeTrip(d, 18, 1, 21 + (d % 4), d % 3 ? 0 : 6), makeTrip(d, 13, 0, 17 + (d % 5), d % 2 ? 4 : 0), makeTrip(d, 9, 2, 19 + (d % 3), 0)]);
-
-const home = ROUTES[1][ROUTES[1].length - 1];
 const lit = now - 2 * DAY;
 const seen = now - 40 * MINUTE;
+// Of today, only what would be over by now.
+const today = [makeTrip(0, 18, 1, 22, 0), makeTrip(0, 13, 0, 19, 4), makeTrip(0, 9, 2, 20, 0)].filter((t) => Date.parse(t.end) < seen);
+const trips = today.concat([1, 2, 3, 5, 6, 8, 9, 10, 13, 15, 16, 19, 22, 24, 27, 33, 41]
+  .flatMap((d) => [makeTrip(d, 18, 1, 21 + (d % 4), d % 3 ? 0 : 6), makeTrip(d, 13, 0, 17 + (d % 5), d % 2 ? 4 : 0), makeTrip(d, 9, 2, 19 + (d % 3), 0)]));
+
+const [, ...home] = paths.get(trips[0].id)!.at(-1)!;
 const data: CarData = {
   reading: { at: iso(seen), voltage: 12.4, values: { 12: 0, 13: 0, 5: 64, 47: 41, 70: 9 } },
   parked: { at: iso(seen), lat: home[0], lon: home[1] },
@@ -76,9 +78,30 @@ const data: CarData = {
   commands: [],
 };
 
+let started: number | undefined;
+/** The next reading of a made-up drive: a minute of town traffic, over and over. */
+export function drive(): Live {
+  started ??= Date.now() - 12000;
+  const s = (Date.now() - started) / 1000;
+  const speed = Math.max(0, Math.round(34 - 34 * Math.cos((s * 2 * Math.PI) / 60) - 6 + 3 * Math.sin(s)));
+  return {
+    at: iso(Date.now()), vin: VIN, engine: 'running', voltage: 14.1 + 0.1 * Math.sin(s / 5),
+    values: { 12: speed ? 1150 + speed * 17 + Math.round(60 * Math.sin(s)) : 780, 13: speed, 5: Math.min(90, 64 + Math.round(s / 4)), 47: 41, 70: 9 },
+    fuel: speed ? { litres: 5.6 + 2 * Math.sin(s / 6), per: '100km', estimated: true } : { litres: 0.8, per: 'hour', estimated: true },
+  };
+}
+export function park() {
+  started = undefined;
+}
+
 function clear(c: Command) {
   if (c.status !== 'open') return;
   const at = iso(Date.now());
+  if (started !== undefined) {
+    c.status = 'refused';
+    c.result = { at, reason: 'running' };
+    return;
+  }
   const after = { at, stored: [], pending: [], checkEngine: false };
   c.status = 'done';
   c.result = { at, after };

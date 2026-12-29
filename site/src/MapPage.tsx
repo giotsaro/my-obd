@@ -98,7 +98,7 @@ export function MapPage({ vin, data }: { vin: string; data: CarData }) {
   return (
     <>
       <h1>რუკა</h1>
-      <Period today days={days} set={setDays} />
+      <Period days={days} set={setDays} />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="map-frame">
         <div className="map full" ref={box} />

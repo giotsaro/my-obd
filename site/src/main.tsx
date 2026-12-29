@@ -1,4 +1,4 @@
-import { StrictMode, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { StrictMode, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vehicleName } from '../../src/vehicle';
 import { api, DEMO, query, SignedOut } from './api';
@@ -37,7 +37,7 @@ function App() {
   const [state, setState] = useState<State>();
   const [signedOut, setSignedOut] = useState(false);
   const [error, setError] = useState('');
-  const { live, poke } = useLive(state?.vin);
+  const { live, poke, demoOn, setDemoOn } = useLive(state?.vin);
 
   const load = useCallback(async (wanted?: string) => {
     try {
@@ -58,6 +58,12 @@ function App() {
   const reload = useCallback(() => load(vin), [load, vin]);
 
   useEffect(() => void load(), [load]);
+  // The drive that has just ended is uploaded about then.
+  const wasLive = useRef(false);
+  useEffect(() => {
+    if (wasLive.current && !live) void reload();
+    wasLive.current = !!live;
+  }, [live, reload]);
   // A drive may have been uploaded while the page was in the background.
   useEffect(() => {
     const back = () => document.visibilityState === 'visible' && !signedOut && reload();
@@ -111,11 +117,16 @@ function App() {
   } else if (page === 'trips' || page === 'trip') content = <Trips key={car.vin} vin={car.vin} trips={data.trips} id={page === 'trip' ? id : undefined} reload={reload} />;
   else if (page === 'map') content = <MapPage vin={car.vin} data={data} />;
   else if (page === 'codes') content = <Codes vin={car.vin} data={data} live={live} poke={poke} reload={reload} />;
-  else content = <Home name={nameOf(car)} vin={car.vin} data={data} live={live} />;
+  else content = <Home key={String(demoOn)} name={nameOf(car)} vin={car.vin} data={data} live={live} />;
 
   return (
     <Shell page={page === 'trip' ? 'trips' : page} title={car && nameOf(car)} signOut={signOut}>
-      {DEMO && <p className="demo">სატესტო მაგალითი: ყველა მონაცემი გამოგონილია და არსად ინახება. <a href="/">დახურვა</a></p>}
+      {DEMO && (
+        <div className="demo">
+          <p>სატესტო მაგალითი: ყველა მონაცემი გამოგონილია და არსად ინახება. <a href="/">დახურვა</a></p>
+          <button onClick={() => setDemoOn(!demoOn)}>{demoOn ? 'მანქანის გამორთვა' : 'მანქანის ჩართვა'}</button>
+        </div>
+      )}
       {problem}
       {cars.length > 1 && page !== 'trip' && (
         <div className="chips" role="group" aria-label="მანქანა">

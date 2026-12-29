@@ -13,6 +13,27 @@ const FRESH_MS = 12000;
 export function useLive(vin: string | undefined) {
   const [live, setLive] = useState<Live>();
   const channel = useRef<RealtimeChannel>(undefined);
+  const [demoOn, setDemoOn] = useState(false);
+
+  // In the example a button takes the place of the car.
+  useEffect(() => {
+    if (!demoOn) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let ended = false;
+    let stop = () => {};
+    import('./demo').then(({ drive, park }) => {
+      if (ended) return;
+      setLive(drive());
+      timer = setInterval(() => setLive(drive()), 2000);
+      stop = park;
+    });
+    return () => {
+      ended = true;
+      clearInterval(timer);
+      stop();
+      setLive(undefined);
+    };
+  }, [demoOn]);
 
   useEffect(() => {
     if (vin === undefined || DEMO) return;
@@ -46,5 +67,5 @@ export function useLive(vin: string | undefined) {
   }, [vin]);
 
   const poke = () => void channel.current?.send({ type: 'broadcast', event: 'commands', payload: {} });
-  return { live, poke };
+  return { live, poke, demoOn, setDemoOn };
 }

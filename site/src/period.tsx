@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Trip } from './types';
 
 const PERIODS: [days: number, label: string][] = [[1, 'დღეს'], [7, '7 დღე'], [30, '30 დღე'], [0, 'სულ']];
@@ -9,10 +10,11 @@ export function startOf(days: number): Date {
 }
 export const inPeriod = (trips: Trip[], days: number) => trips.filter((t) => new Date(t.id) >= startOf(days));
 
-export function Period({ days, set, today }: { days: number; set: (days: number) => void; today?: boolean }) {
+export function Period({ days, set, children }: { days?: number; set: (days: number) => void; children?: ReactNode }) {
   return (
     <div className="chips" role="group" aria-label="პერიოდი">
-      {PERIODS.filter(([d]) => today || d !== 1).map(([d, label]) => <button key={d} aria-pressed={days === d} onClick={() => set(d)}>{label}</button>)}
+      {children}
+      {PERIODS.map(([d, label]) => <button key={d} aria-pressed={days === d} onClick={() => set(d)}>{label}</button>)}
     </div>
   );
 }
