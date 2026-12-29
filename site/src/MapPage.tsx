@@ -2,7 +2,7 @@ import L from 'leaflet';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, query } from './api';
 import { clock, duration, sum, when } from './format';
-import { newMap } from './Map';
+import { newMap, route, routeEdge } from './Map';
 import { inPeriod, Period, startOf } from './period';
 import { parkPlaces, stopPlaces, type Place } from './places';
 import type { CarData, LatLon, Trip } from './types';
@@ -56,9 +56,12 @@ export function MapPage({ vin, data }: { vin: string; data: CarData }) {
   const layers = useMemo(() => {
     if (!paths) return undefined;
     const ways = L.featureGroup();
+    const edges = L.featureGroup();
     for (const t of trips) {
       const line = paths[t.id];
-      if (line?.length) L.polyline(line, { color: '#2B80EB', weight: 4, opacity: 0.7 }).bindPopup(tripNote(t)).addTo(ways);
+      if (!line?.length) continue;
+      routeEdge(line).addTo(edges);
+      route(line).bindPopup(tripNote(t)).addTo(ways);
     }
     const spots = (places: Place[], name: string, fillColor: string) => {
       const group = L.featureGroup();
@@ -70,7 +73,7 @@ export function MapPage({ vin, data }: { vin: string; data: CarData }) {
       const icon = L.divIcon({ className: 'car-pin', html: '<svg viewBox="0 0 24 24"><path d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11v7h-2.5v-2h-9v2H5z"/></svg>', iconSize: [36, 36] });
       L.marker([data.parked.lat, data.parked.lon], { icon, alt: 'მანქანა', zIndexOffset: 1000 }).bindPopup(note(['მანქანა აქ დგას', when(data.parked.at)])).addTo(car);
     }
-    return { ways, parks: spots(parkPlaces(data.trips, new Set(trips.map((t) => t.id)), paths), 'მანქანა იდგა', '#7A4FC9'), stops: spots(stopPlaces(trips), 'გაჩერება გზაში', '#E09600'), car };
+    return { ways, edges, parks: spots(parkPlaces(data.trips, new Set(trips.map((t) => t.id)), paths), 'მანქანა იდგა', '#7A4FC9'), stops: spots(stopPlaces(trips), 'გაჩერება გზაში', '#E09600'), car };
   }, [paths, trips, data]);
 
   // The view moves only when there is something else to see, not when a layer is switched.
@@ -82,10 +85,12 @@ export function MapPage({ vin, data }: { vin: string; data: CarData }) {
   }, [layers]);
   useEffect(() => {
     if (!layers) return;
-    const shown = (Object.keys(LAYERS) as Layer[]).filter((k) => !hidden.includes(k)).map((k) => layers[k]);
+    const shown = (Object.keys(LAYERS) as Layer[]).filter((k) => !hidden.includes(k)).map((k): L.FeatureGroup => layers[k]);
+    if (shown.includes(layers.ways)) shown.push(layers.edges);
     for (const l of shown) l.addTo(map.current!);
     // Lines are drawn last and must not cover the dots.
     layers.ways.bringToBack();
+    layers.edges.bringToBack();
     return () => shown.forEach((l) => l.remove());
   }, [layers, hidden]);
 

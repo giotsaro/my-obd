@@ -1,6 +1,6 @@
 /* The app's colours (src/components/ui.tsx). */
-:root { color-scheme: dark; --bg: #0E1116; --card: #181D25; --hover: #1E242E; --line: #2A313C; --text: #F2F4F7; --dim: #9BA5B4; --accent: #4DA3FF; --accent-2: #8CC4FF; --on: #0E1116; --red: #FF6B61; --green: #4CC38A; --amber: #FFC24B; --error: #4A1F1D; }
-[data-theme=light] { color-scheme: light; --bg: #F1F3F6; --card: #FFFFFF; --hover: #F7F9FB; --line: #D5DAE1; --text: #14181F; --dim: #56606E; --accent: #1A63BD; --accent-2: #0E4386; --on: #FFFFFF; --red: #C4352B; --green: #187A4C; --amber: #8A5A00; --error: #FBDFDC; }
+:root { color-scheme: dark; --bg: #0E1116; --card: #181D25; --hover: #1E242E; --line: #2A313C; --text: #F2F4F7; --dim: #9BA5B4; --accent: #4DA3FF; --accent-2: #8CC4FF; --on: #0E1116; --red: #FF6B61; --green: #4CC38A; --amber: #FFC24B; --error: #4A1F1D; --route: #3D9BFF; --route-edge: #FFFFFF; }
+[data-theme=light] { color-scheme: light; --bg: #F1F3F6; --card: #FFFFFF; --hover: #F7F9FB; --line: #D5DAE1; --text: #14181F; --dim: #56606E; --accent: #1A63BD; --accent-2: #0E4386; --on: #FFFFFF; --red: #C4352B; --green: #187A4C; --amber: #8A5A00; --error: #FBDFDC; --route: #0B57E3; --route-edge: #FFFFFF; }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 body { background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Noto Sans Georgian", sans-serif; -webkit-text-size-adjust: 100%; }
@@ -61,7 +61,7 @@ details[open] > summary::after { content: '–'; }
 .legend label { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
 .legend input { width: 18px; height: 18px; accent-color: var(--accent); }
 .mark { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line); }
-.mark.ways { height: 5px; width: 20px; border: 0; border-radius: 3px; box-shadow: none; background: #2B80EB; }
+.mark.ways { height: 5px; width: 20px; border: 0; border-radius: 3px; box-shadow: none; background: var(--route); }
 .mark.stops { background: #E09600; }
 .mark.parks { background: #7A4FC9; }
 .mark.car { background: #D43D32; }
@@ -69,8 +69,11 @@ details[open] > summary::after { content: '–'; }
 .car-pin svg { display: block; padding: 5px; fill: #fff; }
 .leaflet-container .leaflet-popup-content { font-size: 13px; }
 .leaflet-container .leaflet-popup-content p { margin: 0 0 4px; }
-/* The same map, turned dark. */
-[data-theme=dark] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.95) contrast(.88); }
+.route { stroke: var(--route); }
+.route-edge { stroke: var(--route-edge); }
+[data-theme=dark] .leaflet-bar a { background: var(--card); color: var(--text); border-color: var(--line); }
+[data-theme=dark] .leaflet-container .leaflet-control-attribution { background: rgb(24 29 37 / .8); color: var(--dim); }
+[data-theme=dark] .leaflet-control-attribution a { color: var(--accent-2); }
 
 .shell { min-height: 100dvh; display: grid; grid-template: auto 1fr / 230px minmax(0, 1fr); }
 .shell.alone { grid-template-columns: minmax(0, 1fr); }

@@ -10,9 +10,13 @@ export function newMap(box: HTMLElement): L.Map {
   let gone = false;
   m.on('unload', () => (gone = true));
   // Fetched only when a map is opened: it is larger than the rest of the site. Routes show even if it fails.
-  import('./background').then((b) => b.addBackground(m, () => gone)).catch((e) => console.warn('Map background', e));
+  import('./background').then((b) => gone || b.addBackground(m)).catch((e) => console.warn('Map background', e));
   return m;
 }
+
+/** A route and the edge that lifts it off the streets. The colours come from style.css, by theme. */
+export const routeEdge = (line: [number, number][]) => L.polyline(line, { className: 'route-edge', weight: 8, interactive: false });
+export const route = (line: [number, number][]) => L.polyline(line, { className: 'route', weight: 4.5 });
 
 function useMap(draw: (m: L.Map) => void, deps: unknown[]) {
   const box = useRef<HTMLDivElement>(null);
@@ -46,7 +50,8 @@ export function TripMap({ path, stops, start, end }: { path: Point[]; stops: Loc
       const line = path.map((p): [number, number] => [p[1], p[2]]);
       m.fitBounds(L.latLngBounds([...line, ...stops.map((s): [number, number] => [s.lat, s.lon])]).pad(0.1), { maxZoom: 16 });
       if (line.length) {
-        L.polyline(line, { color: '#1F6FD0', weight: 5 }).addTo(m);
+        routeEdge(line).addTo(m);
+        route(line).addTo(m);
         dot(line[0], '#1E8E5A', `დასაწყისი, ${clock(start)}`).addTo(m);
         dot(line[line.length - 1], '#D43D32', `დასასრული, ${clock(end)}`).addTo(m);
       }

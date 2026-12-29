@@ -19,6 +19,8 @@ function apply(theme: Theme) {
 // Before the first drawing, so that the page does not flash in the other colours.
 apply(saved());
 
+export const currentTheme = (): Theme => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+
 export function useTheme() {
   const [theme, setTheme] = useState(saved);
   useEffect(() => {
