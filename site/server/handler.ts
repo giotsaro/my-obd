@@ -1,0 +1,135 @@
+import { channelName, isAllowed, isKey, MIN_KEY, noCookie, sessionCookie } from './auth.js';
+import { BadInput } from './check.js';
+import { answerCommand, cancelCommand, createCommand, isId, lastCommands, openCommands } from './commands.js';
+import { prepare, type Db } from './db.js';
+import { upload } from './upload.js';
+
+export type Env = { SITE_KEY?: string; SUPABASE_URL?: string; SUPABASE_PUBLISHABLE_KEY?: string };
+
+const MAX_BODY = 2_000_000;
+const MAX_SCANS = 50;
+const MAX_CODES = 500;
+const MAX_TRIPS = 2000;
+
+class Fail extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const reply = (text: string, status = 200, headers: Record<string, string> = {}) =>
+  new Response(text, { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
+const json = (data: unknown, status?: number, headers?: Record<string, string>) => reply(JSON.stringify(data), status, headers);
+
+async function read(r: Request): Promise<unknown> {
+  // A page on another site cannot send this type without asking first.
+  if (!r.headers.get('Content-Type')?.startsWith('application/json')) throw new Fail(415, 'Content-Type');
+  if (Number(r.headers.get('Content-Length') ?? 0) > MAX_BODY) throw new Fail(413, 'too large');
+  const s = await r.text();
+  if (s.length > MAX_BODY) throw new Fail(413, 'too large');
+  try {
+    return JSON.parse(s);
+  } catch {
+    throw new Fail(400, 'JSON');
+  }
+}
+
+/** The car used last comes first. */
+async function listCars(db: Db) {
+  const { rows } = await db.query<{ vin: string; car: string | null }>(
+    `SELECT vin, max(until) AS last, max(data) FILTER (WHERE kind = 'car') AS car FROM obd.records GROUP BY vin ORDER BY last DESC`,
+  );
+  return rows.map((r) => ({ vin: r.vin, car: r.car ? JSON.parse(r.car) : null }));
+}
+
+/** Items are stored as JSON and passed on as they are. */
+async function readCar(db: Db, vin: string): Promise<string> {
+  const newest = async (kind: string, limit: number) =>
+    (await db.query<{ data: string }>('SELECT data FROM obd.records WHERE vin = $1 AND kind = $2 ORDER BY id DESC LIMIT $3', [vin, kind, limit])).rows.map((r) => r.data);
+  const [reading, parked, scans, codes, trips, commands] = await Promise.all([
+    newest('reading', 1),
+    newest('parked', 1),
+    newest('scan', MAX_SCANS),
+    newest('code', MAX_CODES),
+    newest('trip', MAX_TRIPS),
+    lastCommands(db, vin),
+  ]);
+  return `{"reading":${reading[0] ?? 'null'},"parked":${parked[0] ?? 'null'},"scans":[${scans}],"codes":[${codes}],"trips":[${trips}],"commands":${JSON.stringify(commands)}}`;
+}
+
+export function createHandler(env: Env, db: Db | undefined) {
+  async function handle(r: Request): Promise<Response> {
+    const key = (env.SITE_KEY ?? '').trim();
+    // Printable ASCII only: the app sends the key in a header.
+    if (key.length < MIN_KEY || !/^[\x21-\x7e]+$/.test(key)) {
+      throw new Fail(503, `გასაღები ჯერ არ არის დაყენებული. Vercel-ში დაამატეთ SITE_KEY: მინიმუმ ${MIN_KEY} სიმბოლო, ლათინური ასოები და ციფრები.`);
+    }
+    const url = new URL(r.url);
+    const [, , name, id] = url.pathname.split('/');
+    const route = `${r.method} ${name}${id === undefined ? '' : '/id'}`;
+
+    if (route === 'POST login') {
+      const b = (await read(r)) as { key?: unknown } | null;
+      if (typeof b?.key !== 'string' || !isKey(b.key, key)) throw new Fail(401, 'გასაღები არასწორია.');
+      return json({}, 200, { 'Set-Cookie': sessionCookie(key) });
+    }
+    if (route === 'POST logout') return json({}, 200, { 'Set-Cookie': noCookie });
+    if (!isAllowed(r, key)) throw new Fail(401, 'შეიყვანეთ გასაღები.');
+    if (route === 'GET ping') return json({ ok: true, version: 1 });
+    if (route === 'GET realtime') {
+      if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Fail(503, 'realtime');
+      return json({ url: env.SUPABASE_URL, key: env.SUPABASE_PUBLISHABLE_KEY, channel: channelName(key) });
+    }
+
+    if (!db) throw new Fail(503, 'ბაზა ჯერ არ არის მიერთებული. Vercel-ში პროექტს მიაერთეთ Supabase.');
+    await prepare(db);
+    const vin = url.searchParams.get('vin') ?? '';
+
+    if (route === 'POST upload') return json(await upload(db, await read(r)));
+    if (route === 'GET commands') return json({ commands: await openCommands(db) });
+    if (route === 'POST commands') return json(await createCommand(db, await read(r)));
+    if (name === 'commands' && id !== undefined) {
+      if (!isId(id)) throw new Fail(404, 'not found');
+      if (r.method === 'POST') {
+        const c = await answerCommand(db, id, await read(r));
+        if (!c) throw new Fail(404, 'not found');
+        return json(c);
+      }
+      if (r.method === 'DELETE') {
+        await cancelCommand(db, id);
+        return json({});
+      }
+    }
+    if (route === 'GET cars') return json(await listCars(db));
+    if (route === 'GET car') return reply(await readCar(db, vin));
+    if (route === 'DELETE car') {
+      await db.query('DELETE FROM obd.records WHERE vin = $1', [vin]);
+      await db.query('DELETE FROM obd.commands WHERE vin = $1', [vin]);
+      return json({});
+    }
+    const trip = url.searchParams.get('id') ?? '';
+    if (route === 'GET path') {
+      const { rows } = await db.query<{ data: string }>("SELECT data FROM obd.records WHERE vin = $1 AND kind = 'path' AND id = $2", [vin, trip]);
+      return reply(rows[0]?.data ?? '[]');
+    }
+    if (route === 'DELETE trip') {
+      await db.query("DELETE FROM obd.records WHERE vin = $1 AND kind IN ('trip', 'path') AND id = $2", [vin, trip]);
+      return json({});
+    }
+    throw new Fail(404, 'not found');
+  }
+
+  return async (r: Request): Promise<Response> => {
+    try {
+      return await handle(r);
+    } catch (e) {
+      if (e instanceof Fail) return json({ error: e.message }, e.status);
+      if (e instanceof BadInput) return json({ error: e.message }, 400);
+      console.error(e);
+      return json({ error: 'სერვერის შეცდომა. სცადეთ ცოტა ხანში.' }, 500);
+    }
+  };
+}

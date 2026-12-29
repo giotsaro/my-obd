@@ -1,0 +1,161 @@
+import { useEffect } from 'react';
+import { explainDtc } from '../../src/obd/dtc';
+import { api } from './api';
+import { clock, when } from './format';
+import { Confirm } from './parts';
+import { REASONS, type CarData, type CodeSpan, type Command, type Live, type Scan } from './types';
+
+const POLL_MS = 3000;
+
+/** Clearing removes these. A permanent code stays until the car itself finds the fault repaired. */
+const clearable = (s: Scan) => [...new Set([...s.stored, ...s.pending])];
+export const codesOf = (s: Scan) => [...new Set([...s.stored, ...s.pending, ...(s.permanent ?? [])])];
+const cameOn = (c: CodeSpan) => (c.notSeenAt ? `აინთო ${when(c.notSeenAt)}-სა და ${when(c.firstSeen)}-ს შორის` : `პირველად ნანახია ${when(c.firstSeen)}, შეიძლება უფრო ადრე აინთო`);
+
+function Code({ code, kinds, span }: { code: string; kinds: string[]; span?: CodeSpan }) {
+  const { title, causes, exact } = explainDtc(code);
+  return (
+    <div className="code">
+      <p><b>{code}</b> <span className="dim">{kinds.join(', ')}</span></p>
+      <p>{title}</p>
+      {span && <p className="since">{cameOn(span)}</p>}
+      {!exact && <p className="dim">ამ კოდის ზუსტი განმარტება არ არის.{causes.length ? '' : ' მოძებნეთ კოდი მანქანის მოდელთან ერთად.'}</p>}
+      {causes.length > 0 && (
+        <details>
+          <summary>{exact ? 'სავარაუდო მიზეზები' : 'ამ ჯგუფის ხშირი მიზეზები'}</summary>
+          <ul>{causes.map((x) => <li key={x}>{x}</li>)}</ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function ScanView({ scan, spans }: { scan: Scan; spans: CodeSpan[] }) {
+  const groups: [string, string[]][] = [['დადასტურებული', scan.stored], ['მოლოდინში', scan.pending], ['მუდმივი', scan.permanent ?? []]];
+  return (
+    <>
+      <p className="dim">
+        {when(scan.at)}
+        {scan.checkEngine !== undefined && ` · Check Engine ${scan.checkEngine ? 'ანთია' : 'არ ანთია'}`}
+      </p>
+      {!!scan.milKm && <p>ნათურა ანთია ბოლო {scan.milKm} კმ-ის განმავლობაში.</p>}
+      {codesOf(scan).length === 0 && <p className="ok">კოდები არ მოიძებნა</p>}
+      {codesOf(scan).map((c) => (
+        <Code
+          key={c}
+          code={c}
+          kinds={groups.filter(([, codes]) => codes.includes(c)).map(([name]) => name)}
+          span={spans.find((x) => x.code === c && x.firstSeen <= scan.at && (!x.goneAt || x.goneAt > scan.at))}
+        />
+      ))}
+    </>
+  );
+}
+
+const STATUS: Record<Command['status'], string> = {
+  open: 'ელოდება ტელეფონს',
+  expired: 'ვადა გაუვიდა, აპს პასუხი არ დაუბრუნებია',
+  cancelled: 'გაუქმდა',
+  done: 'წაიშალა',
+  refused: 'არ წაიშალა',
+  failed: 'წაშლა ვერ დადასტურდა',
+};
+
+function outcome(c: Command): string {
+  const reason = c.result?.reason && REASONS[c.result.reason];
+  const back = c.status === 'done' && c.result?.after ? clearable(c.result.after) : [];
+  return [STATUS[c.status], reason, back.length > 0 && `წაშლის შემდეგ ისევ ჩანს: ${back.join(', ')}`].filter(Boolean).join('. ');
+}
+
+function Clear({ vin, scan, command, live, poke, reload }: { vin: string; scan: Scan; command?: Command; live?: Live; poke: () => void; reload: () => Promise<void> }) {
+  const waiting = command?.status === 'open';
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => reload().catch(() => {}), POLL_MS);
+    return () => clearInterval(t);
+  }, [waiting, reload]);
+
+  if (waiting) {
+    return (
+      <div className="card" role="status">
+        <h2>წაშლის მოთხოვნა ელოდება ტელეფონს</h2>
+        <p>ძალაშია {clock(command.expires)}-მდე. შესრულდება, თუ ტელეფონი მანქანასთანაა, ადაპტერს უკავშირდება და ინტერნეტი აქვს.</p>
+        <button onClick={() => api('DELETE', `commands/${command.id}`).then(reload, reload)}>მოთხოვნის გაუქმება</button>
+      </div>
+    );
+  }
+  const codes = clearable(scan);
+  return (
+    <>
+      {command && Date.now() - Date.parse(command.created) < 3600000 && <p className={command.status === 'done' ? 'card ok' : 'card'} role="status">{outcome(command)}</p>}
+      {codes.length > 0 && (
+        <div className="card">
+          {live?.engine === 'running' && <p className="warning">ძრავი ახლა მუშაობს. წასაშლელად გამორთეთ და დატოვეთ მხოლოდ ანთება.</p>}
+          <Confirm
+            label="კოდების დისტანციური წაშლა…"
+            yes="წაშლის მოთხოვნა"
+            act={async () => {
+              await api('POST', 'commands', { vin, codes });
+              poke();
+              await reload();
+            }}
+          >
+            <p>წაიშლება: {codes.join(', ')}. ანთება ჩართული უნდა იყოს, ძრავი კი გამორთული: ამას აპი წაშლის წინ თვითონ შეამოწმებს.</p>
+            <p>მანქანიდან წაიშლება კოდებთან შენახული მონაცემებიც, რომლებიც ხელოსანს შეიძლება დასჭირდეს. კოდების ისტორია საიტზე დარჩება. თუ მიზეზი არ აღმოიფხვრა, კოდი დაბრუნდება.</p>
+            {!!scan.permanent?.length && <p>მუდმივი კოდი ამით არ წაიშლება: მას მანქანა თვითონ მოხსნის, როცა დარწმუნდება, რომ შეკეთდა.</p>}
+          </Confirm>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function Codes({ vin, data, live, poke, reload }: { vin: string; data: CarData; live?: Live; poke: () => void; reload: () => Promise<void> }) {
+  const [last, ...older] = data.scans;
+  const gone = data.codes.filter((c) => c.goneAt);
+  const closed = data.commands.filter((c) => c.status !== 'open');
+  return (
+    <>
+      <h1>შეცდომის კოდები</h1>
+      {!last && <p className="card">შემოწმება ჯერ არ არის.</p>}
+      {last && (
+        <>
+          <div className="card">
+            <ScanView scan={last} spans={data.codes} />
+            {codesOf(last).length > 0 && <p className="dim">მიზეზები სავარაუდოა. ნაწილის შეცვლამდე შემოწმებაა საჭირო.</p>}
+          </div>
+          <Clear vin={vin} scan={last} command={data.commands[0]} live={live} poke={poke} reload={reload} />
+        </>
+      )}
+      {gone.length > 0 && (
+        <div className="card">
+          <h2>ადრინდელი კოდები</h2>
+          {gone.map((c) => (
+            <div key={c.firstSeen + c.code} className="code old">
+              <b>{c.code}</b>
+              <p>{explainDtc(c.code).title}</p>
+              <p className="dim">{cameOn(c)}. აღარ ჩანს: {when(c.goneAt!)}.</p>
+            </div>
+          ))}
+        </div>
+      )}
+      {closed.length > 0 && (
+        <details className="card">
+          <summary>წაშლის მოთხოვნები: {closed.length}</summary>
+          {closed.map((c) => <p key={c.id}><span className="dim">{when(c.created)} · {c.codes.join(', ')}</span><br />{outcome(c)}</p>)}
+        </details>
+      )}
+      {older.length > 0 && (
+        <div className="card">
+          <h2>წინა შემოწმებები</h2>
+          {older.map((s) => (
+            <details key={s.at}>
+              <summary>{when(s.at)} · კოდები: {codesOf(s).length}</summary>
+              <ScanView scan={s} spans={data.codes} />
+            </details>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
