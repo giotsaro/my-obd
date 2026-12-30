@@ -1,0 +1,15 @@
+# Asks the live site whether it and its database work. Changes nothing there.
+name: Check site
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npx --yes tsx scripts/check-site.ts
+        env: { SITE_KEY: "${{ secrets.SITE_KEY }}" }
