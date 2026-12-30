@@ -19,7 +19,7 @@ export type GattCharacteristic = { service: string; uuid: string; properties: st
 export type BleDevice = { id: string; name?: string; rssi: number; likely: boolean };
 
 /** Serial ports of ELM327 adapters. There is no standard one; `notify` carries the adapter's replies. */
-const SERIAL_PORTS = [
+export const SERIAL_PORTS = [
   // Vgate iCar Pro, vLinker.
   { service: '18f0', notify: '2af0', write: '2af1' },
   { service: 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', notify: 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f', write: 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f' },
@@ -53,7 +53,7 @@ const LISTEN_MS = 15000;
  * with other line endings, and which values the car has (0100). All of it only reads. Nothing binary is sent:
  * in an unknown protocol it could mean anything.
  */
-const QUESTIONS = ['\r\n', 'ATI\r\n', 'ATI\n', 'STI\r\n', '0100\r', '0100\r\n'];
+export const QUESTIONS = ['\r\n', 'ATI\r\n', 'ATI\n', 'STI\r\n', '0100\r', '0100\r\n'];
 const QUESTION_MS = 1500;
 const MAX_PACKETS = 40;
 const SETTLE_MS = 200;

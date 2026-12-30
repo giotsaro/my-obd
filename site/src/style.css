@@ -128,6 +128,20 @@ nav a[aria-current] { background: var(--card); color: var(--accent); }
   .map.full { height: calc(100dvh - 330px); }
 }
 @media (prefers-reduced-motion: reduce) { nav { transition: none !important; } }
+.terminal { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.terminal label { display: grid; gap: 4px; font-size: 13px; }
+.terminal label.check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.terminal .check input { width: 20px; height: 20px; accent-color: var(--accent); }
+.terminal .chips small { color: var(--dim); font-weight: 400; }
+select { font: inherit; font-size: 16px; height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
+.log { height: 46vh; min-height: 240px; overflow: auto; overscroll-behavior: contain; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: 12px/1.6 ui-monospace, Consolas, Menlo, monospace; }
+pre.log { height: auto; min-height: 0; max-height: 50vh; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.log p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.log .info { color: var(--dim); }
+.log .out { color: var(--accent); }
+.log .in { color: var(--green); font-weight: 600; }
+.log .error { color: var(--red); background: none; padding: 0; border-radius: 0; }
+.console form { grid-template-columns: minmax(0, 1fr) auto; }
 /* A computer: the content spreads over the whole width. The same width is in Trips.tsx. */
 @media (min-width: 1100px) {
   main.wide { padding-inline: 20px 24px; }
@@ -139,4 +153,6 @@ nav a[aria-current] { background: var(--card); color: var(--accent); }
   .chart-card { grid-template-rows: auto 1fr; }
   .chart-card .chart { height: auto; min-height: 190px; }
   .pair .map.small { height: max(260px, 100dvh - 640px); }
+  .terminal { grid-template-columns: 340px minmax(0, 1fr); align-items: start; }
+  .log { height: calc(100dvh - 390px); }
 }

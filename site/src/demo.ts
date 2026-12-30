@@ -1,3 +1,6 @@
+import { ElmSimulator } from '../../src/obd/simulator';
+import { readOnly, visible } from '../../src/obd/terminal';
+import type { FromTerminal, Phone, ToTerminal } from './phone';
 import type { Car, CarData, Command, Live, Point, Trip } from './types';
 
 /**
@@ -96,6 +99,36 @@ export function drive(): Live {
 }
 export function park() {
   started = undefined;
+  terminal = 'closed';
+}
+
+let terminal: Phone['terminal'] = 'closed';
+let said = 0;
+let car = new ElmSimulator(VIN);
+export function phoneNow(): Phone {
+  const minutes = started === undefined ? 0 : (Date.now() - started) / MINUTE;
+  return {
+    state: 'connected', link: 'demo', adapter: 'ELM327 v1.5', vin: VIN, terminal, savedAt: data.scans[0].at,
+    trip: { start: iso(started ?? Date.now()), km: minutes * 0.47, maxSpeed: 65, movingSeconds: minutes * 50, litres: minutes * 0.03 },
+  };
+}
+/** The app's end of the terminal, with the simulated adapter that the app itself is tested with. */
+export function toTerminal(m: ToTerminal, answer: (a: FromTerminal) => void, changed: () => void) {
+  const say = (text: string) => answer({ n: ++said, text });
+  if (m.do === 'send') {
+    const cmd = readOnly(m.cmd);
+    if (!cmd || terminal !== 'open') return;
+    say(`\n→ ${cmd}\n`);
+    setTimeout(() => say(visible(car.reply(cmd))), 300);
+    return;
+  }
+  terminal = m.do === 'open' ? 'open' : 'closed';
+  if (m.do === 'open') {
+    said = 0;
+    car = new ElmSimulator(VIN);
+    say('[დაკავშირებულია]\n');
+  } else say('\n[ტერმინალი დაიხურა]\n');
+  if (started !== undefined) changed();
 }
 
 // The second car: fewer drives, and no codes.

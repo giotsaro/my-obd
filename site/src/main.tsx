@@ -10,6 +10,10 @@ import { MapPage } from './MapPage';
 import { Confirm } from './parts';
 import { Shell } from './Shell';
 import './style.css';
+import { Terminal } from './Terminal';
+import { Bluetooth } from './Bluetooth';
+import { PhoneCard } from './PhoneCard';
+import { withLatest } from './phone';
 import { Trips } from './Trips';
 import type { Car, CarData } from './types';
 
@@ -44,7 +48,7 @@ function App() {
   const [state, setState] = useState<State>();
   const [signedOut, setSignedOut] = useState(false);
   const [error, setError] = useState('');
-  const { lives, poke, demoOn, setDemoOn } = useLive(!!state);
+  const { lives, phone, log, clearLog, tell, poke, demoOn, setDemoOn } = useLive(!!state);
   /** The car to show; undefined for the one used last. */
   const wanted = useRef<string>(undefined);
   /** Only the newest answer counts. */
@@ -112,7 +116,7 @@ function App() {
   );
   if (!state) return <Shell>{problem || <p className="dim">იტვირთება…</p>}</Shell>;
 
-  const { data } = state;
+  const data = state.data && phone && (phone.vin ?? '') === vin ? { ...state.data, scans: withLatest(state.data.scans, phone.scan) } : state.data;
   // A new car is seen here before its first upload.
   const cars = [...state.cars, ...[...new Set([...Object.keys(lives), ...(vin === undefined ? [] : [vin])])].filter((v) => !state.cars.some((c) => c.vin === v)).map((v): Listed => ({ vin: v, car: null }))];
   const car = cars.find((c) => c.vin === vin);
@@ -150,10 +154,13 @@ function App() {
         </div>
       </>
     );
-  } else if (!car || !data) {
+  } else if (page === 'terminal') content = <Terminal phone={phone} sending={Object.keys(lives).length > 0} log={log} clearLog={clearLog} tell={tell} />;
+  else if (page === 'bluetooth') content = <Bluetooth />;
+  else if (!car || !data) {
     content = (
       <>
         <h1>ჩემი OBD</h1>
+        <PhoneCard phone={phone} />
         <p className="card">მონაცემები ჯერ არ არის. აპში ჩაწერეთ ამ საიტის მისამართი და გასაღები. პირველი ატვირთვის შემდეგ მანქანა აქ გამოჩნდება.</p>
         <DemoLink />
       </>
@@ -161,10 +168,10 @@ function App() {
   } else if (page === 'trips' || page === 'trip') content = <Trips key={car.vin} vin={car.vin} trips={data.trips} id={page === 'trip' ? id : undefined} reload={reload} />;
   else if (page === 'map') content = <MapPage key={car.vin} vin={car.vin} data={data} />;
   else if (page === 'codes') content = <Codes key={car.vin} vin={car.vin} data={data} live={live} poke={poke} reload={reload} />;
-  else content = <Home key={`${car.vin} ${demoOn}`} name={nameOf(car, cars)} vin={car.vin} data={data} live={live} />;
+  else content = <Home key={`${car.vin} ${demoOn}`} name={nameOf(car, cars)} vin={car.vin} data={data} live={live} phone={phone} />;
 
   return (
-    <Shell page={page === 'trip' ? 'trips' : page} title={car && nameOf(car, cars)} signOut={signOut}>
+    <Shell page={page === 'trip' ? 'trips' : page === 'bluetooth' ? 'terminal' : page} title={car && nameOf(car, cars)} signOut={signOut}>
       {DEMO && (
         <div className="demo">
           <p>სატესტო მაგალითი: ყველა მონაცემი გამოგონილია და არსად ინახება. <a href="/">დახურვა</a></p>
@@ -172,7 +179,7 @@ function App() {
         </div>
       )}
       {problem}
-      {cars.length > 1 && page !== 'settings' && (
+      {cars.length > 1 && page !== 'settings' && page !== 'terminal' && page !== 'bluetooth' && (
         <div className="chips cars" role="group" aria-label="მანქანა">
           {cars.map((c) => (
             <button

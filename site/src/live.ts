@@ -1,17 +1,24 @@
 import { RealtimeClient, type RealtimeChannel } from '@supabase/realtime-js';
 import { useEffect, useRef, useState } from 'react';
 import { api, DEMO } from './api';
+import { addToLog, phoneOf, type FromTerminal, type Phone, type ToTerminal } from './phone';
 import type { Live } from './types';
 
 /** The app sends about every two seconds; after this long without news the car is no longer live. */
 const FRESH_MS = 12000;
+/** It tells about itself every ten seconds. */
+const PHONE_FRESH_MS = 25000;
 
 /**
  * What the cars show right now, straight from the phone, by VIN. Nothing here is stored or trusted with more than being
- * shown: requests to the car go through the server, and the channel only tells the app to look there.
+ * shown. Requests to clear codes go through the server, and the channel only tells the app to look there; the terminal's
+ * questions go over the channel itself, because the app sends nothing to the adapter that does more than read.
  */
 export function useLive(signedIn: boolean) {
   const [lives, setLives] = useState<Record<string, Live>>({});
+  const [phone, setPhone] = useState<Phone>();
+  const [log, setLog] = useState({ n: 0, text: '' });
+  const hear = (m: FromTerminal) => setLog((l) => addToLog(l, m));
   const channel = useRef<RealtimeChannel>(undefined);
   const [demoOn, setDemoOn] = useState(false);
 
@@ -21,11 +28,13 @@ export function useLive(signedIn: boolean) {
     let timer: ReturnType<typeof setInterval> | undefined;
     let ended = false;
     let stop = () => {};
-    import('./demo').then(({ drive, park }) => {
+    import('./demo').then(({ drive, park, phoneNow }) => {
       if (ended) return;
       const next = () => {
         const l = drive();
-        setLives({ [l.vin!]: l });
+        const p = phoneNow();
+        setPhone(p);
+        setLives(p.terminal === 'closed' ? { [l.vin!]: l } : {});
       };
       next();
       timer = setInterval(next, 2000);
@@ -36,6 +45,7 @@ export function useLive(signedIn: boolean) {
       clearInterval(timer);
       stop();
       setLives({});
+      setPhone(undefined);
     };
   }, [demoOn]);
 
@@ -43,6 +53,7 @@ export function useLive(signedIn: boolean) {
     if (!signedIn || DEMO) return;
     let client: RealtimeClient | undefined;
     let ended = false;
+    let phoneTimer: ReturnType<typeof setTimeout>;
     const timers: Record<string, ReturnType<typeof setTimeout>> = {};
     api<{ url: string; key: string; channel: string }>('GET', 'realtime')
       .then((c) => {
@@ -57,20 +68,39 @@ export function useLive(signedIn: boolean) {
             setLives((all) => ({ ...all, [vin]: p }));
             clearTimeout(timers[vin]);
             timers[vin] = setTimeout(() => setLives(({ [vin]: _, ...rest }) => rest), FRESH_MS);
+          })
+          .on('broadcast', { event: 'app' }, ({ payload }) => {
+            const p = phoneOf(payload);
+            if (!p) return;
+            setPhone(p);
+            clearTimeout(phoneTimer);
+            phoneTimer = setTimeout(setPhone, PHONE_FRESH_MS, undefined);
+          })
+          .on('broadcast', { event: 'terminal-out' }, ({ payload }) => {
+            if (typeof payload?.n === 'number' && typeof payload.text === 'string') hear(payload as FromTerminal);
           });
-        channel.current.subscribe();
+        // The app answers this at once with what it shows.
+        channel.current.subscribe((state) => state === 'SUBSCRIBED' && poke());
       })
       // The rest of the site works without it.
       .catch(() => {});
     return () => {
       ended = true;
       Object.values(timers).forEach(clearTimeout);
+      clearTimeout(phoneTimer);
+      setPhone(undefined);
       channel.current = undefined;
       client?.disconnect();
       setLives({});
     };
   }, [signedIn]);
 
-  const poke = () => void channel.current?.send({ type: 'broadcast', event: 'commands', payload: {} });
-  return { lives, poke, demoOn, setDemoOn };
+  const say = (event: string, payload: object) => void channel.current?.send({ type: 'broadcast', event, payload });
+  const poke = () => say('commands', {});
+  const tell = (m: ToTerminal) => {
+    if (DEMO) void import('./demo').then((d) => d.toTerminal(m, hear, () => setPhone(d.phoneNow())));
+    else say('terminal', m);
+  };
+  const clearLog = () => setLog((l) => ({ ...l, text: '' }));
+  return { lives, phone, log: log.text, clearLog, tell, poke, demoOn, setDemoOn };
 }

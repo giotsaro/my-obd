@@ -5,6 +5,8 @@ import { clock, duration, hasVin, tripSeconds, when } from './format';
 import { ParkedMap } from './Map';
 import { inPeriod, Period } from './period';
 import { Readings, Totals, Warnings } from './parts';
+import { PhoneCard, Underway } from './PhoneCard';
+import type { Phone } from './phone';
 import type { CarData, Live, Trip } from './types';
 
 const ENGINE = { off: 'ძრავი გამორთულია', running: 'ძრავი მუშაობს', unknown: '' };
@@ -27,7 +29,7 @@ function Today({ trips, last }: { trips: Trip[]; last?: Trip }) {
   );
 }
 
-export function Home({ name, vin, data, live }: { name: string; vin: string; data: CarData; live?: Live }) {
+export function Home({ name, vin, data, live, phone }: { name: string; vin: string; data: CarData; live?: Live; phone?: Phone }) {
   // Until something is chosen: live while the car is sending, otherwise today.
   const [chosen, choose] = useState<number | 'live'>();
   const watching = !!live && (chosen ?? 'live') === 'live';
@@ -47,6 +49,7 @@ export function Home({ name, vin, data, live }: { name: string; vin: string; dat
           ? <a className="button danger" href="#/codes">შეცდომის კოდები: {codesOf(scan).length}</a>
           : <p className="card ok">კოდები არ მოიძებნა · {when(scan.at)}</p>)}
       </div>
+      <PhoneCard phone={phone} sending={!!live} />
       {reading && <Warnings reading={reading} />}
       {(live || data.trips.length > 0) && (
         <Period days={watching ? undefined : days} set={choose}>
@@ -57,6 +60,7 @@ export function Home({ name, vin, data, live }: { name: string; vin: string; dat
         <div className="now">
           {ENGINE[live.engine] && <p className="dim">{ENGINE[live.engine]}</p>}
           <Readings reading={live} />
+          {phone?.trip && (phone.vin ?? '') === vin && <Underway trip={phone.trip} />}
           {trips.length > 0 && <h2>დღეს</h2>}
         </div>
       )}

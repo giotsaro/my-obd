@@ -1,0 +1,65 @@
+import { useState } from 'react';
+import { clock, duration, when } from './format';
+import type { Phone } from './phone';
+import { Tile } from './parts';
+
+const STATE = {
+  idle: 'ადაპტერი დაკავშირებული არ არის',
+  waiting: 'აპი ადაპტერს ელოდება',
+  connecting: 'აპი ადაპტერს უკავშირდება…',
+  asleep: 'ადაპტერი დაკავშირებულია, მანქანა გამორთულია ან ჯერ არ უპასუხა',
+  connected: 'მანქანასთან დაკავშირებულია',
+};
+const LINK = { wifi: 'Wi-Fi', ble: 'Bluetooth', demo: 'დემო რეჟიმი: მონაცემები გამოგონილია' };
+const BUSY = { scan: 'აპი ახლა კოდებს ამოწმებს', clear: 'აპი ახლა კოდებს შლის' };
+
+export function Copy({ text }: { text: string }) {
+  const [said, setSaid] = useState('');
+  const copy = async () => {
+    setSaid(await navigator.clipboard.writeText(text).then(() => 'დაკოპირდა', () => 'ვერ დაკოპირდა'));
+    setTimeout(() => setSaid(''), 3000);
+  };
+  return <button disabled={!text} onClick={copy}>{said || 'კოპირება'}</button>;
+}
+
+/** The connection as the app shows it. `sending`: an older app shows the car without telling about itself. */
+export function PhoneCard({ phone, sending, here }: { phone?: Phone; sending?: boolean; /** On the terminal's own page. */ here?: boolean }) {
+  if (!phone) {
+    return sending ? null : <p className="card dim">აპი ახლა კავშირზე არ არის. როცა ტელეფონში ღიაა და ინტერნეტი აქვს, აქ გამოჩნდება, რასაც ის აჩვენებს.</p>;
+  }
+  const { state, link, adapter, error, report, busy, terminal, savedAt, remoteClear } = phone;
+  return (
+    <div className="card phone">
+      <p className={state === 'connected' || state === 'asleep' ? 'ok' : undefined}>{STATE[state]}</p>
+      <p className="dim">{[link && LINK[link], adapter && `ადაპტერი: ${adapter}`].filter(Boolean).join(' · ')}</p>
+      {terminal !== 'closed' && !here && <p>ტერმინალი ღიაა, ამიტომ ჩვეულებრივი მონაცემები ახლა არ მოდის. <a href="#/terminal">ტერმინალი</a></p>}
+      {busy && <p>{BUSY[busy]}</p>}
+      {error && <p className="error">{error}</p>}
+      {report && (
+        <details>
+          <summary>ადაპტერის ანგარიში</summary>
+          <pre className="log" tabIndex={0}>{report}</pre>
+          <Copy text={report} />
+        </details>
+      )}
+      <p className="dim">{[savedAt && `ბოლო ატვირთვა: ${when(savedAt)}`, remoteClear !== undefined && `კოდების დისტანციური წაშლა აპში ${remoteClear ? 'ჩართულია' : 'გამორთულია'}`].filter(Boolean).join(' · ')}</p>
+    </div>
+  );
+}
+
+export function Underway({ trip }: { trip: NonNullable<Phone['trip']> }) {
+  return (
+    <>
+      <div>
+        <h2>მიმდინარე მგზავრობა</h2>
+        <p className="dim">დაიწყო {clock(trip.start)}</p>
+      </div>
+      <div className="grid">
+        <Tile label="მანძილი" value={trip.km.toFixed(1)} unit="კმ" />
+        {trip.movingSeconds !== undefined && <Tile label="მოძრაობის დრო" value={duration(trip.movingSeconds)} />}
+        <Tile label="მაქსიმალური სიჩქარე" value={trip.maxSpeed.toFixed(0)} unit="კმ/სთ" />
+        {trip.litres !== undefined && <Tile label="საწვავი" value={trip.litres.toFixed(1)} unit="ლ" />}
+      </div>
+    </>
+  );
+}

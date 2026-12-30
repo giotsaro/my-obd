@@ -8,6 +8,7 @@ const ICONS = {
   trips: 'M6 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM8.5 17.5H15a3.25 3.25 0 0 0 0-6.5H9a3.25 3.25 0 0 1 0-6.5h6.5',
   codes: 'M12 4l9 16H3zM12 10v4.5M12 17v.500',
   settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.5v-5M8 19.5v-5',
+  terminal: 'M3 5h18v14H3zM7 9.5l3 2.5-3 2.5M12.5 15H17',
   menu: 'M4 6h16M4 12h16M4 18h16',
   sun: 'M12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5',
   moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z',
@@ -24,6 +25,7 @@ const PAGES: [to: string, label: string, icon: keyof typeof ICONS][] = [
   ['map', 'რუკა', 'map'],
   ['trips', 'მგზავრობები', 'trips'],
   ['codes', 'კოდები', 'codes'],
+  ['terminal', 'ტერმინალი', 'terminal'],
   ['settings', 'პარამეტრები', 'settings'],
 ];
 
