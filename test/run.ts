@@ -207,8 +207,36 @@ test('a Bluetooth adapter with its own language gives a report', async () => {
   const e = await elm.connect().then(() => assert.fail('connected'), (x) => x);
   assert.ok(e instanceof NotElmError);
   assert.match(e.report, /Name: SAVY\nManufacturer: SAVY\n/);
-  assert.match(e.report, /000301 \[Write, WriteWithoutResponse, Notify, Indicate\]/);
-  assert.match(e.report, /got 01 4F 4B 01 4F 4B  "\.OK\.OK"/);
+  assert.match(e.report, /000301 \[Read, Write, WriteWithoutResponse, Notify, Indicate\]/);
+  assert.match(e.report, /got 01 4F 4B 01 4F 4B 01 4F 4B  "\.OK\.OK\.OK"/);
+});
+
+test('an adapter that only takes acknowledged commands connects', async () => {
+  const sim = new ElmSimulator('KNDCB3LC8K5000000');
+  const elm = new Elm327(createBleTransport(createSimulatedLink('SAVY', RN4020_GATT, (x, _, acknowledged) => (acknowledged ? sim.reply(x.trim()) : undefined))));
+  await elm.connect();
+  assert.equal(elm.vin, 'KNDCB3LC8K5000000');
+  elm.close();
+});
+
+test('a silent adapter is listened to, and what it says or does goes into the report', async () => {
+  const report = async (hangUp: boolean) => {
+    const link = createSimulatedLink('SAVY', RN4020_GATT, (x) => {
+      if (!x.endsWith('\n')) return;
+      const at = RN4020_GATT[2];
+      setTimeout(() => (hangUp ? link.onClose() : link.onData(at.service, at.uuid, [0x24, 0x41])), 30);
+    });
+    return new Elm327(createBleTransport(link, false, 100)).connect().then(() => assert.fail('connected'), (e) => {
+      assert.ok(e instanceof NotElmError);
+      return e.report;
+    });
+  };
+  const spoke = await report(false);
+  assert.match(spoke, /sent ATI, no reply/);
+  assert.match(spoke, /0003ff holds: 53 41 56 59  "SAVY"/);
+  assert.match(spoke, /ATI with a line feed: accepted/);
+  assert.match(spoke, /000301: 24 41  "\$A"\nListened .*, 1 packets$/);
+  assert.match(await report(true), /the adapter ended the connection$/);
 });
 
 test('a device without a known serial port is told apart, and is sent nothing', async () => {

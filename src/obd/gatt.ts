@@ -7,7 +7,8 @@ export interface GattLink {
   connect(): Promise<GattCharacteristic[]>;
   read(c: GattCharacteristic): Promise<number[]>;
   subscribe(c: GattCharacteristic): Promise<void>;
-  write(c: GattCharacteristic, bytes: number[]): Promise<void>;
+  /** An `acknowledged` write fails if the device refuses it; the other kind is faster but fails silently. */
+  write(c: GattCharacteristic, bytes: number[], acknowledged: boolean): Promise<void>;
   /** Also gives up on a connection that is still being made. */
   close(): void;
   onData: (service: string, characteristic: string, bytes: number[]) => void;
@@ -45,8 +46,9 @@ const CONNECT_TIMEOUT_MS = 15000;
 const SUBSCRIBE_TIMEOUT_MS = 30000;
 const READ_TIMEOUT_MS = 3000;
 const PROBE_TIMEOUT_MS = 2500;
-/** The first command can be lost while the adapter wakes up. */
-const PROBE_ATTEMPTS = 2;
+/** How long an adapter that did not answer is listened to, in case it speaks first. */
+const LISTEN_MS = 15000;
+const MAX_PACKETS = 40;
 const SETTLE_MS = 200;
 /** Asks an ELM327 for its name; it does not touch the car. */
 const PROBE = 'ATI\r';
@@ -66,6 +68,7 @@ const toBytes = (text: string) => [...text].map((c) => c.charCodeAt(0));
 const toText = (bytes: number[]) => String.fromCharCode(...bytes);
 const printable = (bytes: number[]) => toText(bytes.map((b) => (b >= 0x20 && b < 0x7f ? b : 0x2e)));
 const hex = (bytes: number[]) => bytes.map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+const reason = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : JSON.stringify(e));
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 function within<T>(work: Promise<T>, ms: number): Promise<T> {
@@ -80,11 +83,13 @@ function within<T>(work: Promise<T>, ms: number): Promise<T> {
  * Finds the adapter's serial port by asking on each known one, then carries text over it.
  * A `patient` one waits for the adapter to come into range, however long that takes.
  */
-export function createBleTransport(link: GattLink, patient = false): Transport {
+export function createBleTransport(link: GattLink, patient = false, listenMs = LISTEN_MS): Transport {
   let closed = false;
-  let port: { notify: GattCharacteristic; write: GattCharacteristic } | undefined;
+  let port: { notify: GattCharacteristic; write: GattCharacteristic; acknowledged: boolean } | undefined;
   /** While the port is being looked for: everything the device says. */
   let heard: ((c: { service: string; uuid: string }, bytes: number[]) => void) | undefined;
+  /** While the report is made: the end of the link is part of it, not a failure. */
+  let hungUp: (() => void) | undefined;
 
   const stopIfClosed = () => {
     if (closed) throw new ObdError('DISCONNECTED');
@@ -92,6 +97,7 @@ export function createBleTransport(link: GattLink, patient = false): Transport {
 
   const findPort = async (all: GattCharacteristic[]) => {
     const log: string[] = [];
+    const silent: GattCharacteristic[] = [];
     for (const known of SERIAL_PORTS) {
       const find = (uuid: string) => all.find((c) => c.service === known.service && c.uuid === uuid);
       const notify = find(known.notify);
@@ -106,25 +112,34 @@ export function createBleTransport(link: GattLink, patient = false): Transport {
         replies.push(...bytes);
         if (toText(replies).includes('>')) answered();
       };
+      let subscribed = false;
       try {
         await within(link.subscribe(notify), SUBSCRIBE_TIMEOUT_MS);
-        for (let i = 0; i < PROBE_ATTEMPTS; i++) {
+        subscribed = true;
+        // Twice, since the first command can be lost while the adapter wakes up. Then acknowledged: an adapter
+        // that wants pairing first drops the other kind without a word.
+        const both = write.properties.includes('Write') && write.properties.includes('WriteWithoutResponse');
+        const only = !write.properties.includes('WriteWithoutResponse');
+        for (const acknowledged of both ? [false, false, true] : [only, only]) {
           stopIfClosed();
-          await within(link.write(write, toBytes(PROBE)), PROBE_TIMEOUT_MS);
+          await within(link.write(write, toBytes(PROBE), acknowledged), acknowledged ? SUBSCRIBE_TIMEOUT_MS : PROBE_TIMEOUT_MS);
           const ok = await within(answer, PROBE_TIMEOUT_MS).then(() => true, () => false);
           if (ok) {
             // A second, late reply must not be taken for the answer to the next command.
             await wait(SETTLE_MS);
-            return { notify, write };
+            return { notify, write, acknowledged };
           }
         }
         log.push(`${notify.service} / ${notify.uuid}: sent ATI, ${replies.length ? `got ${hex(replies)}  "${printable(replies)}"` : 'no reply'}`);
+        if (!replies.length) silent.push(write);
       } catch (e) {
         stopIfClosed();
-        log.push(`${notify.service} / ${notify.uuid}: ${e instanceof Error ? e.message : typeof e === 'string' ? e : JSON.stringify(e)}`);
+        log.push(`${notify.service} / ${notify.uuid}: ${reason(e)}`);
+        if (subscribed && !replies.length) silent.push(write);
       }
     }
-    throw new NotElmError(await describe(all, log));
+    const report = await describe(all, log);
+    throw new NotElmError(silent.length ? `${report}\n${await listen(all, silent)}` : report);
   };
 
   const describe = async (all: GattCharacteristic[], log: string[]) => {
@@ -144,6 +159,35 @@ export function createBleTransport(link: GattLink, patient = false): Transport {
     return lines.join('\n');
   };
 
+  /** For an adapter that took the command but said nothing: is it silent, or does it speak another language? */
+  const listen = async (all: GattCharacteristic[], silent: GattCharacteristic[]) => {
+    const lines: string[] = [];
+    const start = Date.now();
+    const at = () => `${((Date.now() - start) / 1000).toFixed(1)} s`;
+    const end = new Promise<void>((r) => (hungUp = r));
+    let packets = 0;
+    const work = async () => {
+      for (const c of all) {
+        if (!c.properties.includes('Read') || !silent.some((w) => w.service === c.service)) continue;
+        const value = await within(link.read(c), READ_TIMEOUT_MS).catch(() => undefined);
+        lines.push(`${c.uuid} holds: ${value ? `${hex(value)}  "${printable(value)}"` : 'cannot be read'}`);
+      }
+      heard = (c, bytes) => {
+        if (++packets <= MAX_PACKETS) lines.push(`${at()} ${c.uuid}: ${hex(bytes)}  "${printable(bytes)}"`);
+      };
+      for (const w of silent) {
+        const acknowledged = w.properties.includes('Write');
+        const result = await within(link.write(w, toBytes(PROBE + '\n'), acknowledged), PROBE_TIMEOUT_MS).then(() => (acknowledged ? 'accepted' : 'sent'), reason);
+        lines.push(`${at()} ATI with a line feed: ${result}`);
+      }
+      await wait(listenMs);
+    };
+    stopIfClosed();
+    await Promise.race([work(), end]);
+    lines.push(closed ? `${at()} the adapter ended the connection` : `Listened ${at()}, ${packets} packets`);
+    return ['', 'Listening:', ...lines].join('\n');
+  };
+
   const t: Transport = {
     onData: () => {},
     onClose: () => {},
@@ -153,7 +197,8 @@ export function createBleTransport(link: GattLink, patient = false): Transport {
         link.onClose = () => {
           if (closed) return;
           closed = true;
-          if (opened) t.onClose('connection closed');
+          if (hungUp) hungUp();
+          else if (opened) t.onClose('connection closed');
           else reject(new ObdError('DISCONNECTED'));
         };
       });
@@ -176,10 +221,11 @@ export function createBleTransport(link: GattLink, patient = false): Transport {
     },
     write: (text) => {
       // A failed write shows up as a missing reply, which the caller handles anyway.
-      if (port) link.write(port.write, toBytes(text)).catch(() => {});
+      if (port) link.write(port.write, toBytes(text), port.acknowledged).catch(() => {});
     },
     close: () => {
       closed = true;
+      hungUp?.();
       link.close();
     },
   };

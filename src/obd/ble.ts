@@ -85,10 +85,8 @@ export function createBleLink({ id, name }: { id: string; name?: string }): Gatt
     },
     read: (c) => BleManager.read(id, c.service, c.uuid),
     subscribe: (c) => BleManager.startNotification(id, c.service, c.uuid),
-    write: (c, bytes) =>
-      c.properties.includes('WriteWithoutResponse')
-        ? BleManager.writeWithoutResponse(id, c.service, c.uuid, bytes)
-        : BleManager.write(id, c.service, c.uuid, bytes),
+    write: (c, bytes, acknowledged) =>
+      acknowledged ? BleManager.write(id, c.service, c.uuid, bytes) : BleManager.writeWithoutResponse(id, c.service, c.uuid, bytes),
     close: () => {
       closed = true;
       release();
