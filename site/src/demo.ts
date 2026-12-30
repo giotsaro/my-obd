@@ -108,7 +108,7 @@ let car = new ElmSimulator(VIN);
 export function phoneNow(): Phone {
   const minutes = started === undefined ? 0 : (Date.now() - started) / MINUTE;
   return {
-    state: 'connected', link: 'demo', adapter: 'ELM327 v1.5', vin: VIN, terminal, savedAt: data.scans[0].at,
+    state: 'connected', link: 'demo', adapter: 'ELM327 v1.5', vin: VIN, terminal, mileage: { km: 87420, exact: false }, oil: { km: 79800, every: 8000, left: 380 }, savedAt: data.scans[0].at,
     trip: { start: iso(started ?? Date.now()), km: minutes * 0.47, maxSpeed: 65, movingSeconds: minutes * 50, litres: minutes * 0.03 },
   };
 }

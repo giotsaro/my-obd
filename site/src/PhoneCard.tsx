@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { oilWarning } from '../../src/service';
 import { clock, duration, when } from './format';
 import type { Phone } from './phone';
 import { Tile } from './parts';
@@ -43,6 +44,23 @@ export function PhoneCard({ phone, sending, here }: { phone?: Phone; sending?: b
         </details>
       )}
       <p className="dim">{[savedAt && `ბოლო ატვირთვა: ${when(savedAt)}`, remoteClear !== undefined && `კოდების დისტანციური წაშლა აპში ${remoteClear ? 'ჩართულია' : 'გამორთულია'}`].filter(Boolean).join(' · ')}</p>
+    </div>
+  );
+}
+
+const km = (n: number) => `${Math.round(n).toLocaleString('ka')} კმ`;
+export function OilWarning({ phone }: { phone: Phone }) {
+  const text = oilWarning(phone.oil?.left);
+  return text ? <p className="warning">{text}</p> : null;
+}
+/** Kept by the app only, so it is here while the app is open. */
+export function Service({ phone: { mileage, oil } }: { phone: Phone }) {
+  if (!mileage && !oil) return null;
+  return (
+    <div className="card">
+      <h2>გარბენი და ზეთი</h2>
+      {mileage && <p>გარბენი{mileage.exact ? '' : ' (დაახლ.)'}: {km(mileage.km)}</p>}
+      {oil && <p>ზეთი ბოლოს შეიცვალა {km(oil.km)}-ზე, იცვლება ყოველ {km(oil.every)}-ში.{oil.left !== undefined && (oil.left < 0 ? ` გადაცილებულია ${km(-oil.left)}-ით.` : ` დარჩა ${km(oil.left)}.`)}</p>}
     </div>
   );
 }

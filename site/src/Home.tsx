@@ -5,7 +5,7 @@ import { clock, duration, hasVin, tripSeconds, when } from './format';
 import { ParkedMap } from './Map';
 import { inPeriod, Period } from './period';
 import { Readings, Totals, Warnings } from './parts';
-import { PhoneCard, Underway } from './PhoneCard';
+import { OilWarning, PhoneCard, Service, Underway } from './PhoneCard';
 import type { Phone } from './phone';
 import type { CarData, Live, Trip } from './types';
 
@@ -38,6 +38,8 @@ export function Home({ name, vin, data, live, phone }: { name: string; vin: stri
   const { parked } = data;
   const scan = data.scans[0];
   const reading = live ?? data.reading;
+  /** The app shows this very car. */
+  const own = phone && (phone.vin ?? '') === vin ? phone : undefined;
   return (
     <>
       <div className="top">
@@ -51,6 +53,7 @@ export function Home({ name, vin, data, live, phone }: { name: string; vin: stri
       </div>
       <PhoneCard phone={phone} sending={!!live} />
       {reading && <Warnings reading={reading} />}
+      {own && <OilWarning phone={own} />}
       {(live || data.trips.length > 0) && (
         <Period days={watching ? undefined : days} set={choose}>
           {live && <button className="live" aria-pressed={watching} onClick={() => choose('live')}>ცოცხლად</button>}
@@ -60,7 +63,7 @@ export function Home({ name, vin, data, live, phone }: { name: string; vin: stri
         <div className="now">
           {ENGINE[live.engine] && <p className="dim">{ENGINE[live.engine]}</p>}
           <Readings reading={live} />
-          {phone?.trip && (phone.vin ?? '') === vin && <Underway trip={phone.trip} />}
+          {own?.trip && <Underway trip={own.trip} />}
           {trips.length > 0 && <h2>დღეს</h2>}
         </div>
       )}
@@ -69,6 +72,7 @@ export function Home({ name, vin, data, live, phone }: { name: string; vin: stri
         {days === 1 ? data.trips.length > 0 && <Today trips={trips} last={data.trips[0]} />
           : trips.length > 0 ? <Chart trips={trips} days={days} />
           : <p className="card dim">ამ დროში მგზავრობა არ ჩაწერილა.</p>}
+        {own && <Service phone={own} />}
         {parked && live?.engine !== 'running' && (
           <div className="card">
             <h2>სად დგას მანქანა</h2>

@@ -17,6 +17,10 @@ export type Phone = {
   /** The last check, also when it found nothing new. */
   scan?: Scan;
   remoteClear?: boolean;
+  /** `exact`: read from the car; otherwise typed by the person, with the recorded trips added. */
+  mileage?: { km: number; exact: boolean };
+  /** Mileage at the last oil change, how often it is due, and what is left: negative when overdue. */
+  oil?: { km: number; every: number; left?: number };
   savedAt?: string;
 };
 /** What the site may say to the app's terminal. The app checks the command again. */
@@ -35,7 +39,8 @@ export function phoneOf(message: unknown): Phone | undefined {
   const m = (message ?? {}) as Record<string, any>;
   const state = one(m.state, STATES);
   if (!state) return undefined;
-  const { trip, scan } = m;
+  const { trip, scan, mileage, oil } = m;
+  const [total, changed, every] = [number(mileage?.km), number(oil?.km), number(oil?.every)];
   const [start, km, at, stored] = [time(trip?.start), number(trip?.km), time(scan?.at), codes(scan?.stored)];
   return {
     state,
@@ -49,6 +54,8 @@ export function phoneOf(message: unknown): Phone | undefined {
     terminal: one(m.terminal, ['closed', 'opening', 'open']) ?? 'closed',
     scan: at && stored ? { at, stored, pending: codes(scan.pending) ?? [], permanent: codes(scan.permanent), checkEngine: typeof scan.checkEngine === 'boolean' ? scan.checkEngine : undefined, milKm: number(scan.milKm), milMinutes: number(scan.milMinutes) } : undefined,
     remoteClear: typeof m.remoteClear === 'boolean' ? m.remoteClear : undefined,
+    mileage: total === undefined ? undefined : { km: total, exact: mileage.exact === true },
+    oil: changed === undefined || every === undefined ? undefined : { km: changed, every, left: number(oil.left) },
     savedAt: time(m.savedAt),
   };
 }
