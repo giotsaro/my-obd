@@ -1,10 +1,18 @@
-# The same unsigned IPA as .github/workflows/ios.yml, on Codemagic: 500 free Mac minutes a month on a personal account.
-# Needs the secret SITE_KEY in the variable group "site". Started by hand only.
-workflows:
-  ios:
-    name: iPhone app
+# iPhone builds on Codemagic: 500 free Mac minutes a month on a personal account.
+# Each starts by a push to a branch of its own, so that changes to main cost nothing, or by hand.
+definitions:
+  machine: &machine
     instance_type: mac_mini_m2
     max_build_duration: 60
+workflows:
+  # The same unsigned IPA as .github/workflows/ios.yml. Needs the secret SITE_KEY in the variable group "site".
+  ios:
+    name: iPhone app
+    <<: *machine
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: codemagic-app
     environment:
       groups: [site]
       # Not "latest": the app has only been built and tried with Xcode 26.
@@ -20,3 +28,23 @@ workflows:
     artifacts:
       - my-obd*.ipa
       - card-errors.txt
+  # Like .github/workflows/smoke.yml. Uses a made-up site, so it needs no key.
+  test:
+    name: Simulator test
+    <<: *machine
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: codemagic-test
+    environment:
+      xcode: 26.6
+      node: 22
+      java: 21
+    scripts:
+      - name: Install packages
+        script: npm ci
+      - name: Build and test
+        script: scripts/smoke-test.sh
+    artifacts:
+      - out/*.png
+      - "*.log"

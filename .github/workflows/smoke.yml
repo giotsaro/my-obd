@@ -14,45 +14,11 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm ci
-      - run: npx expo prebuild --platform ios
-      - name: Build for the simulator
-        run: |
-          cd ios
-          WORKSPACE=$(ls -d *.xcworkspace)
-          xcodebuild -workspace "$WORKSPACE" -scheme "${WORKSPACE%.xcworkspace}" -configuration Release \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGN_IDENTITY=- -quiet
-      - name: Install Maestro
-        run: curl -fsSL https://get.maestro.mobile.dev | bash
-      - name: Start a simulator
-        run: |
-          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
-          xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID"
-          xcrun simctl install "$UDID" ios/build/Build/Products/Release-iphonesimulator/*.app
-      - name: Connect and read codes
-        run: |
-          npx tsx test/adapter-server.ts &
-          npx tsx test/adapter-server.ts 35001 off | tee adapter.log &
-          npx tsx test/site-server.ts &
-          set -o pipefail
-          ~/.maestro/bin/maestro test --debug-output debug .maestro/wifi-session.yaml 2>&1 | tee maestro.log || {
-            tail -c 3000 maestro.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=maestro::/'
-            exit 1
-          }
-      - name: Work in the background
-        run: |
-          # The servers of the step before are still running. iOS pauses an app after some seconds, so only the last minute counts.
-          asked() { sleep 40; N=$(wc -l < adapter.log); sleep 60; echo $(( $(wc -l < adapter.log) - N )); }
-          ~/.maestro/bin/maestro test -e WORK=on .maestro/background.yaml
-          ON=$(asked)
-          ~/.maestro/bin/maestro test -e WORK=off .maestro/background.yaml
-          OFF=$(asked)
-          echo "10 s periods with questions to the car during a minute in the background: with location $ON, without $OFF"
-          [ "$ON" -ge 5 ]
+      - run: scripts/smoke-test.sh
       - name: Publish the screenshots to their own branch
         if: always()
         run: |
-          xcrun simctl io booted screenshot last.png || true
-          mkdir out && find . -path ./node_modules -prune -o -path ./ios -prune -o \( -path '*shots/*.png' -o -name last.png \) -print | while read -r f; do sips -Z 1400 "$f" --out "out/$(basename "$f")"; done
+          mkdir -p out
           cd out && git init -q -b screenshots && git add . && git -c user.name=ci -c user.email=ci@localhost commit -qm "Smoke test screenshots"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screenshots
       - uses: actions/upload-artifact@v4

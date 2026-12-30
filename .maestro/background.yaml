@@ -32,3 +32,8 @@ appId: com.myobd.app
       - pressKey: Lock
       - waitForAnimationToEnd
       - takeScreenshot: shots/locked
+      # Maestro may not see into the lock screen, so this only gets reported.
+      - assertVisible:
+          text: ".*[0-9]°C.*"
+          label: "See the live card on the lock screen"
+          optional: true
