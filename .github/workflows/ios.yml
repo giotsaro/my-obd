@@ -15,15 +15,6 @@ jobs:
       - name: Build the site connection in
         run: npx tsx scripts/build-in-site.ts
         env: { SITE_KEY: "${{ secrets.SITE_KEY }}" }
-      - run: npx expo prebuild --platform ios
-      - name: Build
-        run: |
-          set -o pipefail
-          cd ios
-          WORKSPACE=$(ls -d *.xcworkspace)
-          xcodebuild -workspace "$WORKSPACE" -scheme "${WORKSPACE%.xcworkspace}" -configuration Release \
-            -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO
-          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/*.app Payload/
-          zip -qry ../my-obd.ipa Payload
+      - run: scripts/build-ipa.sh
       - uses: actions/upload-artifact@v4
-        with: { name: my-obd-ipa, path: my-obd.ipa }
+        with: { name: my-obd-ipa, path: my-obd*.ipa }

@@ -1,0 +1,22 @@
+# The same unsigned IPA as .github/workflows/ios.yml, on Codemagic: 500 free Mac minutes a month on a personal account.
+# Needs the secret SITE_KEY in the variable group "site". Started by hand only.
+workflows:
+  ios:
+    name: iPhone app
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      groups: [site]
+      # Not "latest": the app has only been built and tried with Xcode 26.
+      xcode: 26.6
+      node: 22
+    scripts:
+      - name: Install packages
+        script: npm ci
+      - name: Build the site connection in
+        script: npx tsx scripts/build-in-site.ts
+      - name: Build the app
+        script: scripts/build-ipa.sh
+    artifacts:
+      - my-obd*.ipa
+      - card-errors.txt

@@ -35,6 +35,11 @@ module.exports = (config) => {
     project.addBuildPhase(sources, 'PBXSourcesBuildPhase', 'Sources', target.uuid);
     project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', target.uuid);
     project.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', target.uuid);
+    // The library puts the copying of the card last. After script phases Xcode can take that for a dependency cycle.
+    const phases = project.getFirstTarget().firstTarget.buildPhases;
+    const copy = phases.findIndex((p) => objects.PBXCopyFilesBuildPhase?.[p.value]);
+    const resources = phases.findIndex((p) => objects.PBXResourcesBuildPhase[p.value]);
+    phases.splice(resources + 1, 0, ...phases.splice(copy, 1));
     for (const x of Object.values(project.pbxXCBuildConfigurationSection())) {
       if (x.buildSettings?.PRODUCT_NAME !== `"${TARGET}"`) continue;
       Object.assign(x.buildSettings, {
