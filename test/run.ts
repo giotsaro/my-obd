@@ -8,10 +8,11 @@ import { readCar, waitForCar, type DriveHooks } from '../src/drive';
 import { explainDtc } from '../src/obd/dtc';
 import { Elm327 } from '../src/obd/elm327';
 import { chooseFuelSource, fuelUse, litresPerHourFromAir } from '../src/obd/fuel';
-import { createBleTransport, looksLikeAdapter, NotElmError, pickAdapter } from '../src/obd/gatt';
+import { createBleTransport, createRawBleTransport, looksLikeAdapter, NotElmError, pickAdapter } from '../src/obd/gatt';
 import { CLONE_GATT, createSimulatedLink, RN4020_GATT } from '../src/obd/gatt-simulator';
 import { decodeDtc, parseDtcs, parseMessages, parseProtocol, parseVin, throwIfError } from '../src/obd/protocol';
 import { ElmSimulator } from '../src/obd/simulator';
+import { readOnly, visible } from '../src/obd/terminal';
 import { checkSite, parseAddress, unsent, upload, type Item, type Sent } from '../src/upload';
 import { warnings } from '../src/warnings';
 import type { Transport } from '../src/obd/transport';
@@ -217,6 +218,29 @@ test('an adapter that only takes acknowledged commands connects', async () => {
   await elm.connect();
   assert.equal(elm.vin, 'KNDCB3LC8K5000000');
   elm.close();
+});
+
+test('the terminal sends only what reads', () => {
+  for (const [typed, sent] of [['ati', 'ATI'], ['at rv', 'ATRV'], ['01 0C', '010C'], ['010C1', '010C1'], ['03', '03'], ['0902', '0902'], ['22 F1 90', '22F190'], ['ATSP0', 'ATSP0'], ['ATTPA6', 'ATTPA6']]) assert.equal(readOnly(typed), sent);
+  // Clearing codes, controlling parts, writing, and anything that could disguise those.
+  for (const typed of ['04', '0 4', '044', '08', '0801', '1101', '14FFFFFF', '2EF19001', '3101FF00', '2701', '1001', 'ATCAF0', 'ATPP0CSV23', 'ATSPB', 'ATSH7E0', 'ATMA', 'ATBRD10', '03\r04', '0100\n04', '0104;04', 'STPX', '', 'x', '0']) assert.equal(readOnly(typed), undefined, typed);
+});
+
+test('the terminal shows every byte', () => assert.equal(visible('ATI\r\r\nELM\x00\x1f\r>'), 'ATI\nELM<00><1F>\n>'));
+
+test('the terminal talks to an adapter that is no ELM327, and shows a refusal', async () => {
+  const heard: string[] = [];
+  const link = createSimulatedLink('SAVY', RN4020_GATT, (x) => (x === 'ATI\r' ? '?!' : undefined));
+  const t = createRawBleTransport(link);
+  t.onData = (x) => heard.push(x);
+  await t.open();
+  t.write('ATI\r');
+  await new Promise((r) => setTimeout(r, 30));
+  link.write = async () => Promise.reject(new Error('Encryption is insufficient'));
+  t.write('ATI\r');
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(heard, ['?!', '\r[Encryption is insufficient]\r']);
+  t.close();
 });
 
 test('the adapter is chosen without asking only when there is no doubt', () => {

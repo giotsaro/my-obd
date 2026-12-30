@@ -10,7 +10,7 @@ import { COOLANT_PID, FUEL_LEVEL_PID, RPM_PID, SPEED_PID, type Pid } from './obd
 import { ObdError } from './obd/protocol';
 import { createDemoTransport } from './obd/simulator';
 import { createBleLink, stopBleScan } from './obd/ble';
-import { createBleTransport, NotElmError } from './obd/gatt';
+import { createBleTransport, createRawBleTransport, NotElmError } from './obd/gatt';
 import { createTcpTransport } from './obd/tcp';
 import { addReading, CODES_KEY, loadParked, PARKED_KEY, SCANS_KEY, type ParkedCar, type SavedReading, type SavedScan, load, VEHICLE_PREFIX } from './history';
 import { allowParking, currentPlace, startFollowing, stopFollowing } from './parking';
@@ -133,6 +133,7 @@ export function useObd() {
   /** Set by "disconnect": the app must not reconnect against the person's wish. */
   const paused = useRef(false);
   const wish = useRef(false);
+  const demoNow = useRef(false);
   /** Location is on, so iOS does not pause the app. */
   const following = useRef<{ on: boolean; timer?: ReturnType<typeof setTimeout> }>({ on: false });
   const retry = useRef<{ timer?: ReturnType<typeof setTimeout>; count: number }>({ count: 0 });
@@ -375,6 +376,7 @@ export function useObd() {
       if (bluetooth) stopBleScan();
     }
     setDemo(isDemo);
+    demoNow.current = isDemo;
     setStatus(auto ? 'waiting' : 'connecting');
 
     const e = new Elm327(
@@ -490,6 +492,23 @@ export function useObd() {
     unfollow();
   }, [unfollow]);
 
+  /**
+   * Lends the adapter to the terminal: an adapter has room for one link. The app's own ends first.
+   * `giveBack` lets the app connect by itself again, if it did so before.
+   */
+  const lend = useCallback(() => {
+    const wasPaused = paused.current;
+    const { link, ble, host, port } = settingsNow.current;
+    const transport = demoNow.current ? createDemoTransport() : link === 'wifi' ? createTcpTransport(host.trim(), Number(port)) : ble && createRawBleTransport(createBleLink(ble));
+    disconnect();
+    const giveBack = () => {
+      if (wasPaused) return;
+      paused.current = false;
+      start.current();
+    };
+    return { transport, giveBack };
+  }, [disconnect]);
+
   const setAuto = (auto: boolean) => {
     setSettings({ ...settingsNow.current, auto }, true);
     if (auto) {
@@ -560,6 +579,6 @@ export function useObd() {
   return {
     cars, shownVin, showCar, onVehicle, vehiclesChanged,
     settings, setSettings, setAuto, setParking, status, demo, error, report, car, values, fuel, voltage, scan, scans, lastCar, trips, parked, site, busy,
-    codeLog, remoteAnswer, setRemoteClear, connect, disconnect, tryCar, act, setSpeedOnly,
+    codeLog, remoteAnswer, setRemoteClear, connect, disconnect, lend, tryCar, act, setSpeedOnly,
   };
 }

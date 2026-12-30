@@ -14,11 +14,23 @@ export default function Connect() {
     <Page title="დაკავშირება">
       {report && <AdapterReport report={report} />}
       <Adapter />
+      <Terminal />
       <Automatic />
       <Site />
       {/* Bluetooth leaves the phone's internet alone. */}
       {settings.link === 'wifi' && <Internet />}
     </Page>
+  );
+}
+
+function Terminal() {
+  const router = useRouter();
+  return (
+    <View style={s.card}>
+      <Text style={s.heading}>ტერმინალი</Text>
+      <Text style={s.dim}>კავშირის შესამოწმებლად: წერთ ბრძანებას და ხედავთ ადაპტერის პასუხს უცვლელად. მუშაობს ზემოთ არჩეულ ადაპტერთან, Wi-Fi-ით ან Bluetooth-ით. ინტერნეტი არ სჭირდება.</Text>
+      <Button label="ტერმინალის გახსნა" onPress={() => router.navigate('/terminal')} />
+    </View>
   );
 }
 

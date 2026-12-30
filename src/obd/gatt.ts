@@ -252,3 +252,59 @@ export function createBleTransport(link: GattLink, patient = false, listenMs = L
   };
   return t;
 }
+
+/**
+ * Carries text without asking whether the adapter understands it: for the terminal. Uses the known serial port if there
+ * is one, or else the first service that takes text and sends some.
+ */
+export function createRawBleTransport(link: GattLink): Transport {
+  let port: { notify: GattCharacteristic; write: GattCharacteristic } | undefined;
+  let closed = false;
+  const can = (c: GattCharacteristic, ...any: string[]) => any.some((p) => c.properties.includes(p));
+  const t: Transport = {
+    onData: () => {},
+    onClose: () => {},
+    open: async () => {
+      let opened = false;
+      const dropped = new Promise<never>((_, reject) => {
+        link.onClose = () => {
+          if (closed) return;
+          closed = true;
+          if (opened) t.onClose('connection closed');
+          else reject(new ObdError('DISCONNECTED'));
+        };
+      });
+      link.onData = (service, uuid, bytes) => {
+        if (service === port?.notify.service && uuid === port.notify.uuid) t.onData(toText(bytes));
+      };
+      try {
+        const all = await Promise.race([within(link.connect(), CONNECT_TIMEOUT_MS), dropped]);
+        for (const k of SERIAL_PORTS) {
+          const [notify, write] = [k.notify, k.write].map((uuid) => all.find((c) => c.service === k.service && c.uuid === uuid));
+          if (notify && write) port ??= { notify, write };
+        }
+        for (const notify of all.filter((c) => can(c, 'Notify'))) {
+          const write = all.find((c) => c.service === notify.service && can(c, 'Write', 'WriteWithoutResponse'));
+          if (write) port ??= { notify, write };
+        }
+        if (!port) throw new ObdError('NOT_ELM');
+        await Promise.race([within(link.subscribe(port.notify), SUBSCRIBE_TIMEOUT_MS), dropped]);
+        if (closed) throw new ObdError('DISCONNECTED');
+        opened = true;
+      } catch (e) {
+        closed = true;
+        link.close();
+        throw e;
+      }
+    },
+    write: (text) => {
+      // Acknowledged if possible, so that a refusal can be shown.
+      if (port) link.write(port.write, toBytes(text), can(port.write, 'Write')).catch((e) => t.onData(`\r[${reason(e)}]\r`));
+    },
+    close: () => {
+      closed = true;
+      link.close();
+    },
+  };
+  return t;
+}

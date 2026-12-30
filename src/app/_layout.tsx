@@ -12,6 +12,7 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="speed" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="terminal" options={{ presentation: 'fullScreenModal' }} />
       </Stack>
     </ObdProvider>
   );
