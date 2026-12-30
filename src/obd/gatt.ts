@@ -36,8 +36,8 @@ const SERIAL_PORTS = [
   { service: '6e400001-b5a3-f393-e0a9-e50e24dcca9e', notify: '6e400003-b5a3-f393-e0a9-e50e24dcca9e', write: '6e400002-b5a3-f393-e0a9-e50e24dcca9e' },
 ];
 
-/** Device information worth reporting. The serial number (2a25) is left out: the report gets shared. */
-const DEVICE_INFO: Record<string, string> = { '2a29': 'Manufacturer', '2a24': 'Model', '2a27': 'Hardware', '2a26': 'Firmware', '2a28': 'Software' };
+/** Device information worth reporting. The serial number is wanted by the adapter's own app and may not be printed on it. */
+const DEVICE_INFO: Record<string, string> = { '2a25': 'Serial number', '2a29': 'Manufacturer', '2a24': 'Model', '2a27': 'Hardware', '2a26': 'Firmware', '2a28': 'Software' };
 
 const LIKELY_NAME = /obd|elm|vgate|v-?link|icar|veepeak|konnwei|viecar|carista|lelink|savy|aytomic|rn4020/i;
 

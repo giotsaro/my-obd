@@ -86,7 +86,7 @@ export function AdapterReport({ report }: { report: string }) {
   return (
     <View style={s.card}>
       <Text style={s.heading}>ადაპტერის ანგარიში</Text>
-      <Text style={s.dim}>გააზიარეთ ეს ტექსტი, რომ გავიგოთ, რა ენაზე ლაპარაკობს ადაპტერი.</Text>
+      <Text style={s.dim}>გააზიარეთ ეს ტექსტი, რომ გავიგოთ, რა ენაზე ლაპარაკობს ადაპტერი. მასში ადაპტერის სერიული ნომერიც წერია.</Text>
       <Button primary label="გაზიარება" onPress={() => Share.share({ message: report }).catch(() => {})} />
       <Text style={s.report} selectable>{report}</Text>
     </View>

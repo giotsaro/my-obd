@@ -206,7 +206,7 @@ test('a Bluetooth adapter with its own language gives a report', async () => {
   const elm = new Elm327(createBleTransport(createSimulatedLink('SAVY', RN4020_GATT, () => '\x01OK')));
   const e = await elm.connect().then(() => assert.fail('connected'), (x) => x);
   assert.ok(e instanceof NotElmError);
-  assert.match(e.report, /Name: SAVY\nManufacturer: SAVY\n/);
+  assert.match(e.report, /Name: SAVY\nManufacturer: SAVY\nSerial number: SAVY\n/);
   assert.match(e.report, /000301 \[Read, Write, WriteWithoutResponse, Notify, Indicate\]/);
   assert.match(e.report, /got 01 4F 4B 01 4F 4B 01 4F 4B  "\.OK\.OK\.OK"/);
 });
