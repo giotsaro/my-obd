@@ -13,8 +13,13 @@ const LIVE_EVERY_MS = 2000;
 
 type Remote = {
   access: () => Promise<Site | undefined>;
-  /** The adapter is connected and there is a site. */
+  /** There is a site: it is told what the app does, with or without a car. */
+  hasSite: boolean;
+  /** The adapter is connected, so requests from the site can be done. */
   online: boolean;
+  /** Someone may have just opened the site. */
+  onNews: () => void;
+  onTerminal: (message: any) => void;
   /** The person lets the site clear codes. */
   allowed: () => boolean;
   asleep: () => boolean;
@@ -82,34 +87,40 @@ export function useRemote(options: Remote) {
     }
   }).current;
 
+  const live = useRef<Live>(undefined);
+  const tell = useRef((event: Parameters<Live['send']>[0], payload: object) => live.current?.send(event, payload)).current;
+
   useEffect(() => {
-    if (!options.online) return;
-    let live: Live | undefined;
+    if (!options.hasSite) return;
     let ended = false;
     let opening = false;
+    const news = () => {
+      if (now.current.online) check();
+      now.current.onNews();
+    };
     const open = async () => {
-      if (live || opening) return;
+      if (live.current || opening) return;
       opening = true;
       const site = await now.current.access();
-      const line = site && (await openLive(site, check).catch(() => undefined));
+      const line = site && (await openLive(site, news, (m) => now.current.onTerminal(m)).catch(() => undefined));
       opening = false;
       if (ended) line?.close();
-      else live = line;
+      else live.current = line;
     };
     let asking = false;
     const show = async () => {
       const car = now.current.car();
-      if (!live || !car || asking) return;
+      if (!live.current || !car || asking) return;
       const { reading, rpm, speed } = car;
       asking = true;
       // While it moves there is no need to ask the car again.
       const engine = rpm || speed ? 'running' : await car.e.engine().catch(() => 'unknown');
       asking = false;
       const { vin, values, voltage, fuel } = reading;
-      live?.send({ vin, at: new Date().toISOString(), values, voltage, fuel, engine });
+      tell('live', { vin, at: new Date().toISOString(), values, voltage, fuel, engine });
     };
     const ask = () => {
-      check();
+      if (now.current.online) check();
       open();
     };
     ask();
@@ -117,9 +128,14 @@ export function useRemote(options: Remote) {
     return () => {
       ended = true;
       timers.forEach(clearInterval);
-      live?.close();
+      live.current?.close();
+      live.current = undefined;
     };
-  }, [options.online, check]);
+  }, [options.hasSite, check, tell]);
 
-  return { check };
+  useEffect(() => {
+    if (options.online && options.hasSite) check();
+  }, [options.online, options.hasSite, check]);
+
+  return { check, tell };
 }
