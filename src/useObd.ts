@@ -6,7 +6,7 @@ import { readCar, waitForCar } from './drive';
 import { noteCodes, type CodeLog } from './codeLog';
 import { Elm327, type ScanResult } from './obd/elm327';
 import type { FuelUse } from './obd/fuel';
-import { COOLANT_PID, FUEL_LEVEL_PID, RPM_PID, SPEED_PID, type Pid } from './obd/pids';
+import { COOLANT_PID, FUEL_LEVEL_PID, ODOMETER_PID, RPM_PID, SPEED_PID, type Pid } from './obd/pids';
 import { ObdError } from './obd/protocol';
 import { createDemoTransport } from './obd/simulator';
 import { createBleLink, stopBleScan } from './obd/ble';
@@ -16,6 +16,7 @@ import { addReading, CODES_KEY, loadParked, PARKED_KEY, SCANS_KEY, type ParkedCa
 import { allowParking, currentPlace, startFollowing, stopFollowing } from './parking';
 import { SETTLE_MS, type ClearAnswer } from './remoteClear';
 import { useRemote } from './useRemote';
+import { useService } from './useService';
 import { useSite } from './useSite';
 import { useTerminal } from './useTerminal';
 import { useTrips } from './useTrips';
@@ -119,6 +120,7 @@ export function useObd() {
   const [busy, setBusyState] = useState<'scan' | 'clear'>();
   const { trips, begin: beginTrip, add: addToTrip, end: endTrip, current: currentTrip, running: runningTrip } = useTrips();
   const site = useSite(currentTrip);
+  const service = useService(trips, status === 'connected' ? { vin: car?.vin, km: values[ODOMETER_PID] } : undefined);
 
   const elm = useRef<Elm327>(undefined);
   const speedOnly = useRef(false);
@@ -517,12 +519,14 @@ export function useObd() {
 
   const terminal = useTerminal({ lend, explain: (e) => explain(e, settingsNow.current.link === 'ble'), onOut: (out) => remote.tell('terminal-out', out) });
 
+  const homeVin = status === 'connected' ? car?.vin : lastCar?.vin;
+  const serviceNow = service.of(homeVin);
   /** What the app shows besides the car's values, for the site. */
   const shown = {
     state: status,
     link: demo ? 'demo' : settings.link,
     adapter: status === 'connected' || status === 'asleep' ? car?.adapter : settings.link === 'ble' ? settings.ble?.name : undefined,
-    vin: status === 'connected' ? car?.vin : undefined,
+    vin: homeVin,
     error,
     report,
     busy,
@@ -530,6 +534,8 @@ export function useObd() {
     scan: scan && { at: scan.at, stored: scan.stored, pending: scan.pending, permanent: scan.permanent },
     remoteClear: settings.remoteClear,
     savedAt: site.at,
+    mileage: serviceNow.total === undefined ? undefined : { km: Math.round(serviceNow.total), exact: !!serviceNow.km?.car },
+    oil: serviceNow.oil && { ...serviceNow.oil, left: serviceNow.left === undefined ? undefined : Math.round(serviceNow.left) },
     terminal: terminal.state,
   };
   const mirror = () => {
@@ -616,6 +622,6 @@ export function useObd() {
   return {
     cars, shownVin, showCar, onVehicle, vehiclesChanged,
     settings, setSettings, setAuto, setParking, status, demo, error, report, car, values, fuel, voltage, scan, scans, lastCar, trips, parked, site, busy,
-    codeLog, remoteAnswer, setRemoteClear, connect, disconnect, terminal, tryCar, act, setSpeedOnly,
+    codeLog, remoteAnswer, setRemoteClear, connect, disconnect, terminal, service, tryCar, act, setSpeedOnly,
   };
 }

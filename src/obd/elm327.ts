@@ -243,7 +243,7 @@ export class Elm327 {
 
   private async loadSupported(): Promise<void> {
     const supported = new Set<number>();
-    for (let base = 0; base <= 0x40; base += 0x20) {
+    for (let base = 0; base <= 0xa0; base += 0x20) {
       if (base > 0 && !supported.has(base)) break;
       const messages = base === 0 ? await this.request('0100') : await this.optional('01' + hex2(base));
       parseSupported(messages, base).forEach((p) => supported.add(p));

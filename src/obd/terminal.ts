@@ -2,9 +2,9 @@
 
 /**
  * Adapter commands that ask or change how it shows answers, until it is switched off. Everything else stays out: some
- * write to the adapter's memory (PP), and with formatting off (CAF0) the bytes of a harmless question can clear codes.
+ * write to the adapter's memory (PP, SP), and with formatting off (CAF0) the bytes of a harmless question can clear codes.
  */
-const ADAPTER = /^(ATI|ATZ|ATWS|ATD|AT@1|AT@2|ATRV|ATDP|ATDPN|ATIGN|ATCS|AT[ELSH][01]|ATAL|ATAT[012]|ATST[0-9A-F]{2}|AT[ST]PA?[0-9A]|STI|STDI)$/;
+const ADAPTER = /^(ATI|ATZ|ATWS|ATD|AT@1|AT@2|ATRV|ATDP|ATDPN|ATIGN|ATCS|AT[ELSH][01]|ATAL|ATAT[012]|ATST[0-9A-F]{2}|ATTPA?[0-9A]|STI|STDI)$/;
 /**
  * Services that only read: values (01), a freeze frame (02), codes (03, 07, 0A), test results (05, 06),
  * the car's identity (09) and a maker's own values (22). The last digit may be the number of answers to wait for.

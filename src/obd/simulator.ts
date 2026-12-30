@@ -2,6 +2,8 @@ import type { Transport } from './transport';
 
 /** A small ELM327 on an 11-bit CAN car. Used by demo mode and by the tests. */
 export class ElmSimulator {
+  /** Older cars do not give their mileage. */
+  odometerKm?: number;
   /** Set to false to switch the simulated car off. */
   ignition = true;
   /** Set to false for a car that is switched on but not started. */
@@ -39,7 +41,13 @@ export class ElmSimulator {
     const table: Record<string, number[]> = {
       '0100': [0x41, 0x00, 0x98, 0x1b, 0x80, 0x03],
       '0120': [0x41, 0x20, 0x80, 0x02, 0x00, 0x01],
-      '0140': [0x41, 0x40, 0x54, 0x08, 0x80, 0x30],
+      '0140': [0x41, 0x40, 0x54, 0x08, 0x80, 0x30 + (this.odometerKm ? 1 : 0)],
+      ...(this.odometerKm && {
+        '0160': [0x41, 0x60, 0, 0, 0, 1],
+        '0180': [0x41, 0x80, 0, 0, 0, 1],
+        '01A0': [0x41, 0xa0, 0x04, 0, 0, 0],
+        '01A6': [0x41, 0xa6, 0, ...[16, 8, 0].map((n) => ((this.odometerKm! * 10) >> n) & 0xff)],
+      }),
       '0101': [0x41, 0x01, this.cleared ? 0x00 : 0x82, 0x07, 0x65, 0x00],
       '0104': [0x41, 0x04, Math.round(90 + 50 * Math.sin(t / 3))],
       '0105': [0x41, 0x05, 40 + 88],

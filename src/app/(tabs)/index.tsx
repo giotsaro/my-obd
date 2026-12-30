@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { Text, View } from 'react-native';
 import { Car, LastCar, Parked, Readings, Warnings } from '../../components/car';
 import { useCarNames } from '../../components/cars';
+import { OilWarning, ServiceCard } from '../../components/service';
 import { Button, Page, s } from '../../components/ui';
 import { FUEL_LEVEL_PID, SPEED_PID } from '../../obd/pids';
 import { useObdContext } from '../../ObdContext';
@@ -17,6 +18,7 @@ export default function Home() {
     return (
       <Page title="ჩემი OBD">
         <Warnings voltage={obd.voltage} fuelPercent={obd.values[FUEL_LEVEL_PID]} />
+        <OilWarning vin={obd.car?.vin} />
         <View style={s.card}>
           <Text style={s.ok}>{obd.demo ? `დემო რეჟიმი: მონაცემები გამოგონილია${obd.site.address ? ', საიტზე ცალკე მანქანად იგზავნება' : ''}` : 'დაკავშირებულია'}</Text>
           <Car vin={obd.car?.vin} demo={obd.demo} />
@@ -27,6 +29,7 @@ export default function Home() {
           {obd.car?.pids.some((p) => p.pid === SPEED_PID) && <Button primary label="სიჩქარე დიდ ეკრანზე" onPress={() => router.navigate('/speed')} />}
         </View>
         <Readings pids={obd.car?.pids ?? []} values={obd.values} fuel={obd.fuel} showFuel={!!obd.car?.hasFuel} />
+        <ServiceCard key={obd.car?.vin} vin={obd.car?.vin} />
       </Page>
     );
   }
@@ -48,7 +51,9 @@ export default function Home() {
         )}
       </View>
       {obd.parked.map((p) => <Parked key={p.vin ?? ''} place={p} name={obd.cars.length > 1 ? nameOf(p.vin) : undefined} />)}
+      {obd.lastCar && <OilWarning vin={obd.lastCar.vin} />}
       {obd.lastCar && <LastCar car={obd.lastCar} />}
+      {obd.lastCar && <ServiceCard key={obd.lastCar.vin} vin={obd.lastCar.vin} />}
     </Page>
   );
 }

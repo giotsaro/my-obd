@@ -14,10 +14,11 @@ import { decodeDtc, parseDtcs, parseMessages, parseProtocol, parseVin, throwIfEr
 import { ElmSimulator } from '../src/obd/simulator';
 import { readOnly, visible } from '../src/obd/terminal';
 import { checkSite, parseAddress, unsent, upload, type Item, type Sent } from '../src/upload';
+import { mileage, oilLeft, oilWarning, settle, typedKm, type Service } from '../src/service';
 import { warnings } from '../src/warnings';
 import type { Transport } from '../src/obd/transport';
 import { clearOnRequest, type ClearCommand } from '../src/remoteClear';
-import { putTrip, TripRecorder } from '../src/trip';
+import { putTrip, TripRecorder, type Trip } from '../src/trip';
 import { lookUpVehicle, parseVehicle, vehicleName } from '../src/vehicle';
 
 const CAN11 = parseProtocol('A6');
@@ -221,9 +222,37 @@ test('an adapter that only takes acknowledged commands connects', async () => {
 });
 
 test('the terminal sends only what reads', () => {
-  for (const [typed, sent] of [['ati', 'ATI'], ['at rv', 'ATRV'], ['01 0C', '010C'], ['010C1', '010C1'], ['03', '03'], ['0902', '0902'], ['22 F1 90', '22F190'], ['ATSP0', 'ATSP0'], ['ATTPA6', 'ATTPA6']]) assert.equal(readOnly(typed), sent);
+  for (const [typed, sent] of [['ati', 'ATI'], ['at rv', 'ATRV'], ['01 0C', '010C'], ['010C1', '010C1'], ['03', '03'], ['0902', '0902'], ['22 F1 90', '22F190'], ['ATTPA6', 'ATTPA6']]) assert.equal(readOnly(typed), sent);
   // Clearing codes, controlling parts, writing, and anything that could disguise those.
-  for (const typed of ['04', '0 4', '044', '08', '0801', '1101', '14FFFFFF', '2EF19001', '3101FF00', '2701', '1001', 'ATCAF0', 'ATPP0CSV23', 'ATSPB', 'ATSH7E0', 'ATMA', 'ATBRD10', '03\r04', '0100\n04', '0104;04', 'STPX', '', 'x', '0']) assert.equal(readOnly(typed), undefined, typed);
+  for (const typed of ['04', '0 4', '044', '08', '0801', '1101', '14FFFFFF', '2EF19001', '3101FF00', '2701', '1001', 'ATCAF0', 'ATPP0CSV23', 'ATSP0', 'ATTPB', 'ATSH7E0', 'ATMA', 'ATBRD10', '03\r04', '0100\n04', '0104;04', 'STPX', '', 'x', '0']) assert.equal(readOnly(typed), undefined, typed);
+});
+
+test('reads the mileage of a car that gives it', async () => {
+  const sim = new ElmSimulator('KNDCB3LC8K5000000');
+  sim.odometerKm = 123456.7;
+  const elm = new Elm327(createBleTransport(createSimulatedLink('OBDII', CLONE_GATT, (x) => sim.reply(x.trim()))));
+  await elm.connect();
+  const pid = elm.pids.find((p) => p.pid === 0xa6)!;
+  assert.equal(await elm.read(pid), 123456.7);
+  elm.close();
+});
+
+test('mileage grows with trips, and the oil change is due in time', () => {
+  const trip = (start: string, end: string, km: number): Trip => ({ start, end, km, maxSpeed: 50 });
+  const s: Service = { km: { value: 100000, at: '2026-01-10T12:00:00Z' }, oil: { km: 92000, every: 8500 } };
+  const trips = [trip('2026-01-12T10:00:00Z', '2026-01-12T11:00:00Z', 30), trip('2026-01-10T11:30:00Z', '2026-01-10T12:30:00Z', 40), trip('2026-01-09T10:00:00Z', '2026-01-09T11:00:00Z', 99)];
+  assert.equal(mileage(s, trips), 100050);
+  assert.equal(oilLeft(s, 100050), 450);
+  assert.match(oilWarning(450)!, /დარჩა დაახლოებით 450/);
+  assert.match(oilWarning(-20)!, /20 კმ-ით გადააცილეთ/);
+  assert.equal(oilWarning(501), undefined);
+  // Old trips may be dropped from the list after this.
+  const settled = settle(s, trips, Date.parse('2026-01-12T12:00:00Z'));
+  assert.deepEqual(settled.km, { value: 100020, at: '2026-01-10T12:30:00Z' });
+  assert.equal(mileage(settled, trips.slice(0, 1)), 100050);
+  assert.equal(settle(settled, trips, Date.parse('2026-01-12T12:00:00Z')), settled);
+  assert.equal(typedKm('62 000', true), 62000 * 1.609344);
+  for (const bad of ['', '0', '-5', '12a', '99999999']) assert.equal(typedKm(bad, false), undefined);
 });
 
 test('the terminal shows every byte', () => assert.equal(visible('ATI\r\r\nELM\x00\x1f\r>'), 'ATI\nELM<00><1F>\n>'));

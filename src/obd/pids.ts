@@ -11,6 +11,8 @@ export const COOLANT_PID = 0x05;
 export const RPM_PID = 0x0c;
 export const SPEED_PID = 0x0d;
 export const FUEL_LEVEL_PID = 0x2f;
+/** The car's total mileage. Mostly cars from about 2019 on give it. */
+export const ODOMETER_PID = 0xa6;
 
 const percent = (b: number[]) => (b[0] * 100) / 255;
 const temp = (b: number[]) => b[0] - 40;
@@ -27,4 +29,5 @@ export const PIDS: Pid[] = [
   { pid: 0x0f, bytes: 1, label: 'შემშვები ჰაერი', unit: '°C', digits: 0, decode: temp },
   { pid: 0x5c, bytes: 1, label: 'ძრავის ზეთი', unit: '°C', digits: 0, decode: temp },
   { pid: 0x46, bytes: 1, label: 'გარე ტემპერატურა', unit: '°C', digits: 0, decode: temp },
+  { pid: ODOMETER_PID, bytes: 4, label: 'გარბენი', unit: 'კმ', digits: 0, decode: (b) => (b[0] * 2 ** 24 + b[1] * 2 ** 16 + b[2] * 256 + b[3]) / 10 },
 ];
