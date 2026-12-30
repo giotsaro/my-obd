@@ -121,7 +121,7 @@ appId: com.myobd.app
 - tapOn: "დაკავშირება"
 - tapOn: "გათიშვა"
 - tapOn: "Bluetooth"
-- tapOn: "ადაპტერის ძებნა"
+- tapOn: "სიიდან არჩევა"
 - extendedWaitUntil:
     visible: "ამ მოწყობილობას Bluetooth არ აქვს."
     timeout: 20000

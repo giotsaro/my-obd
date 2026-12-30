@@ -48,6 +48,13 @@ const READ_TIMEOUT_MS = 3000;
 const PROBE_TIMEOUT_MS = 2500;
 /** How long an adapter that did not answer is listened to, in case it speaks first. */
 const LISTEN_MS = 15000;
+/**
+ * What else an adapter that ignores ATI is asked, one after another: an empty line, the names of ELM327 and STN chips
+ * with other line endings, and which values the car has (0100). All of it only reads. Nothing binary is sent:
+ * in an unknown protocol it could mean anything.
+ */
+const QUESTIONS = ['\r\n', 'ATI\r\n', 'ATI\n', 'STI\r\n', '0100\r', '0100\r\n'];
+const QUESTION_MS = 1500;
 const MAX_PACKETS = 40;
 const SETTLE_MS = 200;
 /** Asks an ELM327 for its name; it does not touch the car. */
@@ -55,6 +62,15 @@ const PROBE = 'ATI\r';
 
 export function looksLikeAdapter(name: string | undefined, services: string[] = []): boolean {
   return LIKELY_NAME.test(name ?? '') || services.some((s) => SERIAL_PORTS.some((p) => p.service === s.toLowerCase()));
+}
+
+/**
+ * The adapter to connect to without asking: the one used last, or else the only likely one.
+ * undefined if the person has to choose.
+ */
+export function pickAdapter(devices: BleDevice[], lastId?: string): BleDevice | undefined {
+  const likely = devices.filter((d) => d.likely);
+  return devices.find((d) => d.id === lastId) ?? (likely.length === 1 ? likely[0] : undefined);
 }
 
 /** The adapter connected but does not talk like an ELM327. `report` says what it is, for sharing. */
@@ -177,8 +193,13 @@ export function createBleTransport(link: GattLink, patient = false, listenMs = L
       };
       for (const w of silent) {
         const acknowledged = w.properties.includes('Write');
-        const result = await within(link.write(w, toBytes(PROBE + '\n'), acknowledged), PROBE_TIMEOUT_MS).then(() => (acknowledged ? 'accepted' : 'sent'), reason);
-        lines.push(`${at()} ATI with a line feed: ${result}`);
+        for (const question of QUESTIONS) {
+          if (closed) return;
+          lines.push(`${at()} asked ${JSON.stringify(question)}`);
+          const problem = await within(link.write(w, toBytes(question), acknowledged), PROBE_TIMEOUT_MS).then(() => undefined, reason);
+          if (problem) lines.push(`${at()} not accepted: ${problem}`);
+          await wait(Math.min(QUESTION_MS, listenMs));
+        }
       }
       await wait(listenMs);
     };

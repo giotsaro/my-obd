@@ -8,7 +8,7 @@ import { readCar, waitForCar, type DriveHooks } from '../src/drive';
 import { explainDtc } from '../src/obd/dtc';
 import { Elm327 } from '../src/obd/elm327';
 import { chooseFuelSource, fuelUse, litresPerHourFromAir } from '../src/obd/fuel';
-import { createBleTransport, looksLikeAdapter, NotElmError } from '../src/obd/gatt';
+import { createBleTransport, looksLikeAdapter, NotElmError, pickAdapter } from '../src/obd/gatt';
 import { CLONE_GATT, createSimulatedLink, RN4020_GATT } from '../src/obd/gatt-simulator';
 import { decodeDtc, parseDtcs, parseMessages, parseProtocol, parseVin, throwIfError } from '../src/obd/protocol';
 import { ElmSimulator } from '../src/obd/simulator';
@@ -219,10 +219,22 @@ test('an adapter that only takes acknowledged commands connects', async () => {
   elm.close();
 });
 
+test('the adapter is chosen without asking only when there is no doubt', () => {
+  const mldp = '00035B03-58E6-07DD-021A-08123A000300';
+  const seen = (id: string, name?: string, services: string[] = []) => ({ id, name, rssi: -60, likely: looksLikeAdapter(name, services) });
+  const savy = seen('savy', undefined, [mldp]);
+  const [tv, elm, silent] = [seen('tv', 'TV'), seen('elm', 'OBDII'), seen('silent')];
+  assert.equal(pickAdapter([tv, silent, savy]), savy);
+  assert.equal(pickAdapter([tv, elm, savy]), undefined);
+  assert.equal(pickAdapter([tv, elm, savy], 'savy'), savy);
+  assert.equal(pickAdapter([tv, silent], 'silent'), silent);
+  assert.equal(pickAdapter([tv, silent]), undefined);
+});
+
 test('a silent adapter is listened to, and what it says or does goes into the report', async () => {
   const report = async (hangUp: boolean) => {
     const link = createSimulatedLink('SAVY', RN4020_GATT, (x) => {
-      if (!x.endsWith('\n')) return;
+      if (x !== 'STI\r\n') return;
       const at = RN4020_GATT[2];
       setTimeout(() => (hangUp ? link.onClose() : link.onData(at.service, at.uuid, [0x24, 0x41])), 30);
     });
@@ -234,8 +246,8 @@ test('a silent adapter is listened to, and what it says or does goes into the re
   const spoke = await report(false);
   assert.match(spoke, /sent ATI, no reply/);
   assert.match(spoke, /0003ff holds: 53 41 56 59  "SAVY"/);
-  assert.match(spoke, /ATI with a line feed: accepted/);
-  assert.match(spoke, /000301: 24 41  "\$A"\nListened .*, 1 packets$/);
+  assert.match(spoke, /asked "STI\\r\\n"\n.* 0+35b03.*000301: 24 41  "\$A"\n.* asked "0100\\r"/);
+  assert.match(spoke, /Listened .*, 1 packets$/);
   assert.match(await report(true), /the adapter ended the connection$/);
 });
 
