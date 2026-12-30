@@ -76,7 +76,7 @@ export function Bluetooth({ onPick }: { onPick: (d: { id: string; name?: string 
       ))}
       {nameless.length > 0 && !showNameless && <Button label={`უსახელო მოწყობილობები (${nameless.length})`} onPress={() => setShowNameless(true)} />}
       {state === 'done' && automatic && devices.length > 0 && <Text style={s.text}>აპმა ადაპტერი თავისით ვერ შეარჩია. აირჩიეთ სიიდან. SAVY შეიძლება უსახელო მოწყობილობებში იყოს; ერთხელ არჩევის შემდეგ აპი მას დაიმახსოვრებს.</Text>}
-      {state === 'done' && !problem && devices.length === 0 && <Text style={s.text}>ვერაფერი მოიძებნა. შეამოწმეთ, რომ ადაპტერი ჩართულია და სხვა ტელეფონს არ უკავშირდება.</Text>}
+      {state === 'done' && !problem && devices.length === 0 && <Text style={s.text}>ვერაფერი მოიძებნა. შეამოწმეთ, რომ ადაპტერი ჩართულია და სხვა ტელეფონს არ უკავშირდება. ზოგი ადაპტერი, მაგალითად SAVY, დაახლოებით წუთში ითიშება: გამოაძრეთ, თავიდან შეაერთეთ და მაშინვე სცადეთ ხელახლა.</Text>}
     </>
   );
 }
