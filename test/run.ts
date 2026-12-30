@@ -287,6 +287,8 @@ test('the adapter is chosen without asking only when there is no doubt', () => {
 test('a silent adapter is listened to, and what it says or does goes into the report', async () => {
   const report = async (hangUp: boolean) => {
     const link = createSimulatedLink('SAVY', RN4020_GATT, (x) => {
+      // Left to be read, not announced.
+      if (x === '0100\r') link.read = async () => [0x0d, 0x0a];
       if (x !== 'STI\r\n') return;
       const at = RN4020_GATT[2];
       setTimeout(() => (hangUp ? link.onClose() : link.onData(at.service, at.uuid, [0x24, 0x41])), 30);
@@ -300,6 +302,7 @@ test('a silent adapter is listened to, and what it says or does goes into the re
   assert.match(spoke, /sent ATI, no reply/);
   assert.match(spoke, /0003ff holds: 53 41 56 59  "SAVY"/);
   assert.match(spoke, /asked "STI\\r\\n"\n.* 0+35b03.*000301: 24 41  "\$A"\n.* asked "0100\\r"/);
+  assert.match(spoke, /asked "0100\\r"\n.* now holds: 0D 0A  "\.\."\n.* asked/);
   assert.match(spoke, /Listened .*, 1 packets$/);
   assert.match(await report(true), /the adapter ended the connection$/);
 });

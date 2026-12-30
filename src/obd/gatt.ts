@@ -182,6 +182,7 @@ export function createBleTransport(link: GattLink, patient = false, listenMs = L
     const at = () => `${((Date.now() - start) / 1000).toFixed(1)} s`;
     const end = new Promise<void>((r) => (hungUp = r));
     let packets = 0;
+    let reading = false;
     const work = async () => {
       for (const c of all) {
         if (!c.properties.includes('Read') || !silent.some((w) => w.service === c.service)) continue;
@@ -189,16 +190,26 @@ export function createBleTransport(link: GattLink, patient = false, listenMs = L
         lines.push(`${c.uuid} holds: ${value ? `${hex(value)}  "${printable(value)}"` : 'cannot be read'}`);
       }
       heard = (c, bytes) => {
-        if (++packets <= MAX_PACKETS) lines.push(`${at()} ${c.uuid}: ${hex(bytes)}  "${printable(bytes)}"`);
+        // An iPhone may hand a value that was read over as if the adapter had sent it.
+        const from = reading ? ' (during a read)' : '';
+        if (++packets <= MAX_PACKETS) lines.push(`${at()} ${c.uuid}${from}: ${hex(bytes)}  "${printable(bytes)}"`);
       };
       for (const w of silent) {
         const acknowledged = w.properties.includes('Write');
+        let held = '';
         for (const question of QUESTIONS) {
           if (closed) return;
           lines.push(`${at()} asked ${JSON.stringify(question)}`);
           const problem = await within(link.write(w, toBytes(question), acknowledged), PROBE_TIMEOUT_MS).then(() => undefined, reason);
           if (problem) lines.push(`${at()} not accepted: ${problem}`);
           await wait(Math.min(QUESTION_MS, listenMs));
+          if (closed) return;
+          // The answer may lie there to be read without being announced.
+          if (!w.properties.includes('Read')) continue;
+          reading = true;
+          const value = await within(link.read(w), READ_TIMEOUT_MS).catch(() => undefined);
+          reading = false;
+          if (value && hex(value) !== held) lines.push(`${at()} now holds: ${(held = hex(value))}  "${printable(value)}"`);
         }
       }
       await wait(listenMs);
