@@ -1,16 +1,10 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, type ScrollViewInstance, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, C, s } from '../components/ui';
 import { useObdContext } from '../ObdContext';
-import { readOnly, visible } from '../obd/terminal';
-import type { Transport } from '../obd/transport';
-import { explain } from '../useObd';
 
-/** The adapter needs a moment after the app's own link has ended. */
-const HANDOVER_MS = 1000;
-const MAX_LINES = 400;
 const EXAMPLES = [
   ['ATI', 'ადაპტერი'],
   ['ATRV', 'ძაბვა'],
@@ -20,62 +14,22 @@ const EXAMPLES = [
   ['03', 'კოდები'],
 ];
 
-/** Shows exactly what the adapter answers to a typed command. Only questions are sent, see obd/terminal.ts. */
+/** Shows exactly what the adapter answers to a typed command. The site shows the same, see useTerminal.ts. */
 export default function Terminal() {
-  const { lend, settings } = useObdContext();
+  const { terminal, settings } = useObdContext();
+  const { state, log, open, show } = terminal;
   const router = useRouter();
-  const [state, setState] = useState<'opening' | 'open' | 'closed'>('opening');
-  const [log, setLog] = useState('');
   const [typed, setTyped] = useState('');
   const [lineFeed, setLineFeed] = useState(false);
   const [refused, setRefused] = useState(false);
-  const link = useRef<Transport>(undefined);
   const scroll = useRef<ScrollViewInstance>(null);
-  const bluetooth = useRef(settings.link === 'ble').current;
 
-  const print = useCallback((text: string) => setLog((old) => (old + text).split('\n').slice(-MAX_LINES).join('\n')), []);
-
-  useEffect(() => {
-    const { transport, giveBack } = lend();
-    link.current = transport;
-    let left = false;
-    const timer = setTimeout(async () => {
-      if (!transport) {
-        print('ჯერ „დაკავშირების“ გვერდზე იპოვეთ Bluetooth ადაპტერი.\n');
-        return setState('closed');
-      }
-      transport.onData = (x) => !left && print(visible(x));
-      transport.onClose = () => {
-        if (left) return;
-        print('\n[კავშირი გაწყდა]\n');
-        setState('closed');
-      };
-      try {
-        await transport.open();
-        if (left) return;
-        print('[დაკავშირებულია]\n');
-        setState('open');
-      } catch (e) {
-        if (left) return;
-        print(`[${explain(e, bluetooth)}]\n`);
-        setState('closed');
-      }
-    }, HANDOVER_MS);
-    return () => {
-      left = true;
-      clearTimeout(timer);
-      transport?.close();
-      giveBack();
-    };
-  }, [lend, print, bluetooth]);
+  useEffect(() => show(), [show]);
 
   const send = (text: string) => {
-    const cmd = readOnly(text);
-    setRefused(!cmd);
-    if (!cmd || state !== 'open') return;
-    print(`\n→ ${cmd}\n`);
-    link.current?.write(cmd + (lineFeed ? '\r\n' : '\r'));
-    setTyped('');
+    const ok = terminal.send(text, lineFeed);
+    setRefused(!ok);
+    if (ok) setTyped('');
   };
 
   return (
@@ -86,11 +40,12 @@ export default function Terminal() {
           <Button label="დახურვა" onPress={() => (router.canGoBack() ? router.back() : router.replace('/connect'))} />
         </View>
         <Text style={state === 'open' ? s.ok : s.dim}>
-          {bluetooth ? 'Bluetooth' : 'Wi-Fi'} · {state === 'open' ? 'დაკავშირებულია' : state === 'opening' ? 'უკავშირდება…' : 'კავშირი არ არის'}
+          {settings.link === 'ble' ? 'Bluetooth' : 'Wi-Fi'} · {state === 'open' ? 'დაკავშირებულია' : state === 'opening' ? 'უკავშირდება…' : 'კავშირი არ არის'}
         </Text>
         <ScrollView ref={scroll} style={st.log} contentContainerStyle={st.logInside} keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
           <Text style={[s.report, st.text]} selectable>{log}</Text>
         </ScrollView>
+        {state === 'closed' && <Button label="თავიდან დაკავშირება" onPress={open} />}
         {refused && <Text style={s.error} accessibilityRole="alert">ეს ბრძანება არ გაიგზავნა. ტერმინალი მხოლოდ წამკითხველ ბრძანებებს აგზავნის: კოდების წაშლა და მანქანაში ჩაწერა აქედან არ შეიძლება.</Text>}
         <ScrollView horizontal style={st.examples} contentContainerStyle={s.row} keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}>
           {EXAMPLES.map(([cmd, what]) => (

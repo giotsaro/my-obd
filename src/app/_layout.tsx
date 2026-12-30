@@ -19,7 +19,8 @@ export default function RootLayout() {
 }
 
 function KeepAwakeWhileConnected() {
-  return useObdContext().status === 'connected' ? <KeepAwake /> : null;
+  const { status, terminal } = useObdContext();
+  return status === 'connected' || terminal.state !== 'closed' ? <KeepAwake /> : null;
 }
 
 function KeepAwake() {

@@ -55,5 +55,7 @@ export function useTrips() {
   /** The start of the trip that is going on. */
   const current = useCallback(() => recorder.current?.trip?.start, []);
 
-  return { trips, begin, add, end, current };
+  const running = useCallback(() => recorder.current?.trip, []);
+
+  return { trips, begin, add, end, current, running };
 }

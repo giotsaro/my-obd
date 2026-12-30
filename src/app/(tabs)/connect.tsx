@@ -42,6 +42,15 @@ function Adapter() {
     if (await obd.connect(target)) router.navigate('/');
   };
 
+  if (obd.terminal.state !== 'closed') {
+    return (
+      <View style={s.card}>
+        <Text style={s.ok}>ადაპტერს ტერმინალი იყენებს</Text>
+        <Text style={s.dim}>საიტიდან გახსნილი ტერმინალი 5 წუთში თავისით იხურება. მანამდე აპი ღია დატოვეთ.</Text>
+        <Button label="ტერმინალის დახურვა" onPress={obd.terminal.end} />
+      </View>
+    );
+  }
   if (obd.status === 'connected' || obd.status === 'asleep') {
     return (
       <View style={s.card}>

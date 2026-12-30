@@ -17,6 +17,7 @@ import { allowParking, currentPlace, startFollowing, stopFollowing } from './par
 import { SETTLE_MS, type ClearAnswer } from './remoteClear';
 import { useRemote } from './useRemote';
 import { useSite } from './useSite';
+import { useTerminal } from './useTerminal';
 import { useTrips } from './useTrips';
 import { vehicleName, type Vehicle } from './vehicle';
 import { warnings } from './warnings';
@@ -53,6 +54,8 @@ const SETTINGS_KEY = 'settings';
 const CAR_KEY = 'lastCar';
 const SAVE_EVERY_MS = 5000;
 const MAX_SCANS = 50;
+/** The site takes the app for closed after 25 s without news. */
+const MIRROR_EVERY_MS = 10000;
 /** How often a drive looks for new codes: a quick question about the warning light, and a full check. */
 const LIGHT_EVERY_MS = 60000;
 const SCAN_EVERY_MS = 5 * 60000;
@@ -114,7 +117,7 @@ export function useObd() {
   const [codeLog, setCodeLog] = useState<CodeLog>({ events: [], checked: {} });
   const [remoteAnswer, setRemoteAnswer] = useState<ClearAnswer>();
   const [busy, setBusyState] = useState<'scan' | 'clear'>();
-  const { trips, begin: beginTrip, add: addToTrip, end: endTrip, current: currentTrip } = useTrips();
+  const { trips, begin: beginTrip, add: addToTrip, end: endTrip, current: currentTrip, running: runningTrip } = useTrips();
   const site = useSite(currentTrip);
 
   const elm = useRef<Elm327>(undefined);
@@ -209,6 +212,9 @@ export function useObd() {
   const remote = useRemote({
     access: site.access,
     // The demo is a car of its own there, so that the site can be tried without a real one.
+    hasSite: !!site.address,
+    onNews: () => mirror(),
+    onTerminal: (m) => terminal.fromSite(m),
     online: !!site.address && (status === 'connected' || status === 'asleep'),
     allowed: () => settingsNow.current.remoteClear,
     asleep: () => !!elm.current && !live.current,
@@ -509,6 +515,37 @@ export function useObd() {
     return { transport, giveBack };
   }, [disconnect]);
 
+  const terminal = useTerminal({ lend, explain: (e) => explain(e, settingsNow.current.link === 'ble'), onOut: (out) => remote.tell('terminal-out', out) });
+
+  /** What the app shows besides the car's values, for the site. */
+  const shown = {
+    state: status,
+    link: demo ? 'demo' : settings.link,
+    adapter: status === 'connected' || status === 'asleep' ? car?.adapter : settings.link === 'ble' ? settings.ble?.name : undefined,
+    vin: status === 'connected' ? car?.vin : undefined,
+    error,
+    report,
+    busy,
+    // A check that found nothing new is not uploaded, but the app shows it.
+    scan: scan && { at: scan.at, stored: scan.stored, pending: scan.pending, permanent: scan.permanent },
+    remoteClear: settings.remoteClear,
+    savedAt: site.at,
+    terminal: terminal.state,
+  };
+  const mirror = () => {
+    const t = runningTrip();
+    const trip = t && { start: t.start, km: t.km, maxSpeed: t.maxSpeed, movingSeconds: t.movingSeconds, litres: t.litres };
+    remote.tell('app', { at: new Date().toISOString(), ...shown, trip });
+  };
+  const mirrorNow = useRef(mirror);
+  mirrorNow.current = mirror;
+  const changed = JSON.stringify(shown);
+  useEffect(() => {
+    mirrorNow.current();
+    const timer = setInterval(() => mirrorNow.current(), MIRROR_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [changed]);
+
   const setAuto = (auto: boolean) => {
     setSettings({ ...settingsNow.current, auto }, true);
     if (auto) {
@@ -579,6 +616,6 @@ export function useObd() {
   return {
     cars, shownVin, showCar, onVehicle, vehiclesChanged,
     settings, setSettings, setAuto, setParking, status, demo, error, report, car, values, fuel, voltage, scan, scans, lastCar, trips, parked, site, busy,
-    codeLog, remoteAnswer, setRemoteClear, connect, disconnect, lend, tryCar, act, setSpeedOnly,
+    codeLog, remoteAnswer, setRemoteClear, connect, disconnect, terminal, tryCar, act, setSpeedOnly,
   };
 }
