@@ -1,5 +1,5 @@
 # iPhone builds on Codemagic: 500 free Mac minutes a month on a personal account.
-# Each starts by a push to a branch of its own, so that changes to main cost nothing, or by hand.
+# The app is built by a push to codemagic-app or by hand; the test, about 25 minutes, only by hand.
 definitions:
   machine: &machine
     instance_type: mac_mini_m2
@@ -13,6 +13,7 @@ workflows:
       events: [push]
       branch_patterns:
         - pattern: codemagic-app
+      cancel_previous_builds: true
     environment:
       groups: [site]
       # Not "latest": the app has only been built and tried with Xcode 26.
@@ -32,10 +33,6 @@ workflows:
   test:
     name: Simulator test
     <<: *machine
-    triggering:
-      events: [push]
-      branch_patterns:
-        - pattern: codemagic-test
     environment:
       xcode: 26.6
       node: 22
