@@ -303,8 +303,27 @@ test('a silent adapter is listened to, and what it says or does goes into the re
   assert.match(spoke, /0003ff holds: 53 41 56 59  "SAVY"/);
   assert.match(spoke, /asked "STI\\r\\n"\n.* 0+35b03.*000301: 24 41  "\$A"\n.* asked "0100\\r"/);
   assert.match(spoke, /asked "0100\\r"\n.* now holds: 0D 0A  "\.\."\n.* asked/);
-  assert.match(spoke, /Listened .*, 1 packets$/);
+  assert.match(spoke, / still connected, 1 packets in all$/);
   assert.match(await report(true), /the adapter ended the connection$/);
+});
+
+test('an adapter that only sends empty lines is still questioned', async () => {
+  const link = createSimulatedLink('SAVY', RN4020_GATT, (x) => (x === 'ATI\r' ? '\r\n' : undefined));
+  link.read = () => Promise.reject(new Error('Reading is not permitted'));
+  const e = await new Elm327(createBleTransport(link, false, 50)).connect().then(() => assert.fail('connected'), (x) => x);
+  assert.ok(e instanceof NotElmError);
+  assert.match(e.report, /sent ATI, got 0D 0A/);
+  assert.match(e.report, /asked "0100\\r\\n"\n.* still connected, 3 packets in all$/);
+});
+
+test('an adapter that hangs up on the questions gives a report, not just a lost connection', async () => {
+  const run = (patient: boolean) => {
+    let asked = 0;
+    const link = createSimulatedLink('SAVY', RN4020_GATT, () => void (asked++ && link.onClose()));
+    return new Elm327(createBleTransport(link, patient, 50)).connect().then(() => assert.fail('connected'), (x) => x);
+  };
+  assert.match((await run(false)).report, /listening\n.* asked "ATI\\r"\n.* asked "ATI\\r"\n.* the adapter ended the connection$/);
+  assert.ok(!((await run(true)) instanceof NotElmError));
 });
 
 test('a device without a known serial port is told apart, and is sent nothing', async () => {

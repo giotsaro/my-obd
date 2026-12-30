@@ -64,7 +64,7 @@ function Adapter() {
     return (
       <View style={s.card}>
         <ActivityIndicator color={C.accent} />
-        <Text style={s.dim}>უკავშირდება… პირველ ჯერზე შეიძლება ნახევარი წუთი დასჭირდეს.{settings.link === 'ble' && ' თუ iPhone დაწყვილებას შემოგთავაზებთ, დაეთანხმეთ.'}</Text>
+        <Text style={s.dim}>უკავშირდება… პირველ ჯერზე შეიძლება ნახევარი წუთი დასჭირდეს.{settings.link === 'ble' && ' თუ ადაპტერი უცნობია, შემოწმებას დაახლოებით წუთი სჭირდება. თუ iPhone დაწყვილებას შემოგთავაზებთ, დაეთანხმეთ.'}</Text>
         <Button label="გაუქმება" onPress={obd.disconnect} />
       </View>
     );

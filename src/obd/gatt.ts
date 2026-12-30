@@ -29,7 +29,7 @@ export const SERIAL_PORTS = [
   { service: 'ffe0', notify: 'ffe1', write: 'ffe1' },
   { service: 'ffe0', notify: 'ffe1', write: 'ffe2' },
   // Microchip RN4020 (MLDP), the module in SAVY adapters.
-  { service: '00035b03-58e6-07dd-021a-08123a000300', notify: '00035b03-58e6-07dd-021a-08123a000301', write: '00035b03-58e6-07dd-021a-08123a000301' },
+  { service: '00035b03-58e6-07dd-021a-08123a000300', notify: '00035b03-58e6-07dd-021a-08123a000301', write: '00035b03-58e6-07dd-021a-08123a000301', speaksFirst: true },
   // Microchip RN4870 and BM70.
   { service: '49535343-fe7d-4ae5-8fa9-9fafd205e455', notify: '49535343-1e4d-4bd9-ba61-23c647249616', write: '49535343-8841-43f4-a8d4-ecbe34729bb3' },
   // Nordic UART.
@@ -46,8 +46,8 @@ const CONNECT_TIMEOUT_MS = 15000;
 const SUBSCRIBE_TIMEOUT_MS = 30000;
 const READ_TIMEOUT_MS = 3000;
 const PROBE_TIMEOUT_MS = 2500;
-/** How long an adapter that did not answer is listened to, in case it speaks first. */
-const LISTEN_MS = 15000;
+/** How long an adapter that did not answer is listened to, in case it speaks first or hangs up: SAVY's link once ended after 47 s. */
+const LISTEN_MS = 40000;
 /**
  * What else an adapter that ignores ATI is asked, one after another: an empty line, the names of ELM327 and STN chips
  * with other line endings, and which values the car has (0100). All of it only reads. Nothing binary is sent:
@@ -55,6 +55,8 @@ const LISTEN_MS = 15000;
  */
 export const QUESTIONS = ['\r\n', 'ATI\r\n', 'ATI\n', 'STI\r\n', '0100\r', '0100\r\n'];
 const QUESTION_MS = 1500;
+/** SAVY has sent something before it was asked anything. */
+const FIRST_WORDS_MS = 3000;
 const MAX_PACKETS = 40;
 const SETTLE_MS = 200;
 /** Asks an ELM327 for its name; it does not touch the car. */
@@ -101,6 +103,15 @@ function within<T>(work: Promise<T>, ms: number): Promise<T> {
  */
 export function createBleTransport(link: GattLink, patient = false, listenMs = LISTEN_MS): Transport {
   let closed = false;
+  let connectedAt = 0;
+  /** What happened since the connection and when, to see for example when an adapter hangs up. */
+  const events: string[] = [];
+  const at = () => `${((Date.now() - connectedAt) / 1000).toFixed(1)} s`;
+  const note = (text: string) => void events.push(`${at()} ${text}`);
+  let packets = 0;
+  let reading = false;
+  let unanswered = false;
+  const history = () => ['', 'What happened:', ...events].join('\n');
   let port: { notify: GattCharacteristic; write: GattCharacteristic; acknowledged: boolean } | undefined;
   /** While the port is being looked for: everything the device says. */
   let heard: ((c: { service: string; uuid: string }, bytes: number[]) => void) | undefined;
@@ -113,7 +124,7 @@ export function createBleTransport(link: GattLink, patient = false, listenMs = L
 
   const findPort = async (all: GattCharacteristic[]) => {
     const log: string[] = [];
-    const silent: GattCharacteristic[] = [];
+    const unclear: GattCharacteristic[] = [];
     for (const known of SERIAL_PORTS) {
       const find = (uuid: string) => all.find((c) => c.service === known.service && c.uuid === uuid);
       const notify = find(known.notify);
@@ -132,12 +143,15 @@ export function createBleTransport(link: GattLink, patient = false, listenMs = L
       try {
         await within(link.subscribe(notify), SUBSCRIBE_TIMEOUT_MS);
         subscribed = true;
+        note('listening');
+        if ('speaksFirst' in known) await wait(Math.min(FIRST_WORDS_MS, listenMs));
         // Twice, since the first command can be lost while the adapter wakes up. Then acknowledged: an adapter
         // that wants pairing first drops the other kind without a word.
         const both = write.properties.includes('Write') && write.properties.includes('WriteWithoutResponse');
         const only = !write.properties.includes('WriteWithoutResponse');
         for (const acknowledged of both ? [false, false, true] : [only, only]) {
           stopIfClosed();
+          note(`asked ${JSON.stringify(PROBE)}${acknowledged ? ', to be confirmed' : ''}`);
           await within(link.write(write, toBytes(PROBE), acknowledged), acknowledged ? SUBSCRIBE_TIMEOUT_MS : PROBE_TIMEOUT_MS);
           const ok = await within(answer, PROBE_TIMEOUT_MS).then(() => true, () => false);
           if (ok) {
@@ -145,17 +159,20 @@ export function createBleTransport(link: GattLink, patient = false, listenMs = L
             await wait(SETTLE_MS);
             return { notify, write, acknowledged };
           }
+          unanswered = true;
         }
         log.push(`${notify.service} / ${notify.uuid}: sent ATI, ${replies.length ? `got ${hex(replies)}  "${printable(replies)}"` : 'no reply'}`);
-        if (!replies.length) silent.push(write);
+        // Also one that said something else: SAVY sends an empty line of its own accord.
+        unclear.push(write);
       } catch (e) {
         stopIfClosed();
         log.push(`${notify.service} / ${notify.uuid}: ${reason(e)}`);
-        if (subscribed && !replies.length) silent.push(write);
+        if (subscribed) unclear.push(write);
       }
     }
     const report = await describe(all, log);
-    throw new NotElmError(silent.length ? `${report}\n${await listen(all, silent)}` : report);
+    if (unclear.length) await listen(all, unclear);
+    throw new NotElmError(`${report}\n${history()}`);
   };
 
   const describe = async (all: GattCharacteristic[], log: string[]) => {
@@ -175,33 +192,24 @@ export function createBleTransport(link: GattLink, patient = false, listenMs = L
     return lines.join('\n');
   };
 
-  /** For an adapter that took the command but said nothing: is it silent, or does it speak another language? */
-  const listen = async (all: GattCharacteristic[], silent: GattCharacteristic[]) => {
-    const lines: string[] = [];
-    const start = Date.now();
-    const at = () => `${((Date.now() - start) / 1000).toFixed(1)} s`;
+  /** For an adapter that did not answer the command: is it silent, or does it speak another language? */
+  const listen = async (all: GattCharacteristic[], unclear: GattCharacteristic[]) => {
     const end = new Promise<void>((r) => (hungUp = r));
-    let packets = 0;
-    let reading = false;
     const work = async () => {
       for (const c of all) {
-        if (!c.properties.includes('Read') || !silent.some((w) => w.service === c.service)) continue;
+        if (!c.properties.includes('Read') || !unclear.some((w) => w.service === c.service)) continue;
         const value = await within(link.read(c), READ_TIMEOUT_MS).catch(() => undefined);
-        lines.push(`${c.uuid} holds: ${value ? `${hex(value)}  "${printable(value)}"` : 'cannot be read'}`);
+        note(`${c.uuid} holds: ${value ? `${hex(value)}  "${printable(value)}"` : 'cannot be read'}`);
       }
-      heard = (c, bytes) => {
-        // An iPhone may hand a value that was read over as if the adapter had sent it.
-        const from = reading ? ' (during a read)' : '';
-        if (++packets <= MAX_PACKETS) lines.push(`${at()} ${c.uuid}${from}: ${hex(bytes)}  "${printable(bytes)}"`);
-      };
-      for (const w of silent) {
+      heard = undefined;
+      for (const w of unclear) {
         const acknowledged = w.properties.includes('Write');
         let held = '';
         for (const question of QUESTIONS) {
           if (closed) return;
-          lines.push(`${at()} asked ${JSON.stringify(question)}`);
+          note(`asked ${JSON.stringify(question)}`);
           const problem = await within(link.write(w, toBytes(question), acknowledged), PROBE_TIMEOUT_MS).then(() => undefined, reason);
-          if (problem) lines.push(`${at()} not accepted: ${problem}`);
+          if (problem) note(`not accepted: ${problem}`);
           await wait(Math.min(QUESTION_MS, listenMs));
           if (closed) return;
           // The answer may lie there to be read without being announced.
@@ -209,15 +217,14 @@ export function createBleTransport(link: GattLink, patient = false, listenMs = L
           reading = true;
           const value = await within(link.read(w), READ_TIMEOUT_MS).catch(() => undefined);
           reading = false;
-          if (value && hex(value) !== held) lines.push(`${at()} now holds: ${(held = hex(value))}  "${printable(value)}"`);
+          if (value && hex(value) !== held) note(`now holds: ${(held = hex(value))}  "${printable(value)}"`);
         }
       }
       await wait(listenMs);
     };
     stopIfClosed();
     await Promise.race([work(), end]);
-    lines.push(closed ? `${at()} the adapter ended the connection` : `Listened ${at()}, ${packets} packets`);
-    return ['', 'Listening:', ...lines].join('\n');
+    if (!closed) note(`still connected, ${packets} packets in all`);
   };
 
   const t: Transport = {
@@ -229,19 +236,27 @@ export function createBleTransport(link: GattLink, patient = false, listenMs = L
         link.onClose = () => {
           if (closed) return;
           closed = true;
+          if (!opened) note('the adapter ended the connection');
           if (hungUp) hungUp();
           else if (opened) t.onClose('connection closed');
+          // Hung up on the questions: worth a report, unless it is just being waited for.
+          else if (unanswered && !patient) reject(new NotElmError(`Name: ${link.name}\n${history()}`));
           else reject(new ObdError('DISCONNECTED'));
         };
       });
       link.onData = (service, uuid, bytes) => {
         if (port) {
           if (service === port.notify.service && uuid === port.notify.uuid) t.onData(toText(bytes));
-        } else heard?.({ service, uuid }, bytes);
+        } else {
+          // An iPhone may hand a value that was read over as if the adapter had sent it.
+          if (++packets <= MAX_PACKETS) note(`${uuid}${reading ? ' (during a read)' : ''}: ${hex(bytes)}  "${printable(bytes)}"`);
+          heard?.({ service, uuid }, bytes);
+        }
       };
       try {
         const all = await Promise.race([patient ? link.connect() : within(link.connect(), CONNECT_TIMEOUT_MS), dropped]);
         stopIfClosed();
+        connectedAt = Date.now();
         port = await Promise.race([findPort(all), dropped]);
         stopIfClosed();
         opened = true;
