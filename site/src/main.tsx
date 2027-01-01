@@ -29,6 +29,9 @@ function nameOf(c: Listed, all: Listed[]): string {
   return all.some((x) => x !== c && name(x) === name(c)) ? `${name(c)} …${end}` : name(c)!;
 }
 
+/** As in the app's own demo mode, src/obd/simulator.ts. */
+const DEMO_VIN = 'DEM00000000000001';
+
 function useRoute() {
   const read = () => location.hash.replace(/^#\//, '').split('/');
   const [route, setRoute] = useState(read);
@@ -156,7 +159,8 @@ function App() {
     );
   } else if (page === 'cars') {
     const now = (v: string) => v in lives || (phone?.state === 'connected' && (phone.vin ?? '') === v);
-    content = <Cars cars={cars} now={now} name={(c) => nameOf(c, cars)} open={(v) => { picked.current = true; location.hash = '#/'; void show(v); }} />;
+    // The app's made-up car was never connected.
+    content = <Cars cars={cars.filter((c) => c.vin !== DEMO_VIN)} now={now} name={(c) => nameOf(c, cars)} open={(v) => { picked.current = true; location.hash = '#/'; void show(v); }} />;
   } else if (page === 'terminal') content = <Terminal phone={phone} sending={Object.keys(lives).length > 0} log={log} clearLog={clearLog} tell={tell} />;
   else if (page === 'bluetooth') content = <Bluetooth />;
   else if (!car || !data) {
