@@ -71,7 +71,7 @@ test('trips: stops, path, repeats, and late uploads', async () => {
   assert.deepEqual(await paths('2026-12-28T00:00:00.000Z'), { [trip().id]: [[41.7, 44.8], [41.701, 44.801]] });
   assert.deepEqual(await paths('2026-12-29T00:00:00.000Z'), {});
   assert.equal((await call('GET', `paths?vin=${VIN}&from=x`)).status, 400);
-  assert.deepEqual((await call('GET', 'cars')).body, [{ vin: VIN, car: { make: 'KIA', model: 'Niro', year: '2019' } }]);
+  assert.deepEqual((await call('GET', 'cars')).body.map((c: { vin: string; car: object }) => [c.vin, c.car]), [[VIN, { make: 'KIA', model: 'Niro', year: '2019' }]]);
 });
 
 test('the map gets long paths thinned out, with both ends', async () => {
@@ -173,4 +173,22 @@ test('deleting', async () => {
   assert.deepEqual((await call('GET', `path?vin=${VIN}&id=${trip().id}`)).body, []);
   await call('DELETE', `car?vin=${VIN}`);
   assert.deepEqual((await call('GET', 'cars')).body, []);
+});
+
+test('the list of cars says when each was connected and what it did', async () => {
+  const [a, b] = ['1FAHP2E80DG000001', '1FAHP2E80DG000002'];
+  await upload({
+    cars: [{ vin: a, make: 'FORD' }, { vin: b, make: 'FORD' }],
+    trips: [trip({ vin: a, id: '2026-12-01T08:00:00.000Z', end: '2026-12-01T09:00:00.000Z', km: 10.5 }), trip({ vin: a, id: '2026-12-05T08:00:00.000Z', end: '2026-12-05T09:00:00.000Z', km: 20 })],
+    scans: [{ ...scan('2026-12-05T08:00:01.000Z', ['P0301']), vin: a }, { ...scan('2026-12-01T08:00:01.000Z'), vin: a }],
+    codes: [{ vin: a, code: 'P0301', firstSeen: '2026-11-01T08:00:00.000Z', updated: '2026-12-31T08:00:00.000Z' }],
+    readings: [{ vin: a, at: '2026-12-04T08:00:00.000Z', values: { 166: 87420.5 } }, { vin: a, at: '2026-12-05T09:00:01.000Z', values: { 12: 0 } }],
+  });
+  const list = (await call('GET', 'cars')).body;
+  const { scan: last, car: _, ...rest } = list.find((c: { vin: string }) => c.vin === a);
+  assert.deepEqual(rest, { vin: a, first: '2026-12-01T08:00:00.000Z', last: '2026-12-05T09:00:01.000Z', trips: 2, km: 30.5, mileage: 87420.5 });
+  assert.deepEqual(last.stored, ['P0301']);
+  const empty = list.find((c: { vin: string }) => c.vin === b);
+  assert.deepEqual([empty.trips, empty.last, empty.scan], [0, undefined, undefined]);
+  for (const vin of [a, b]) await call('DELETE', `car?vin=${vin}`);
 });

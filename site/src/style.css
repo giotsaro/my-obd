@@ -149,10 +149,13 @@ pre.log { height: auto; min-height: 0; max-height: 50vh; margin: 8px 0; white-sp
   .top .button, .top .card { padding: 10px 24px; }
   .grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
   .pair { grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); }
-  .options { grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); align-items: start; }
+  .options { grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); align-items: start; }
   .chart-card { grid-template-rows: auto 1fr; }
   .chart-card .chart { height: auto; min-height: 190px; }
   .pair .map.small { height: max(260px, 100dvh - 640px); }
   .terminal { grid-template-columns: 340px minmax(0, 1fr); align-items: start; }
   .log { height: calc(100dvh - 390px); }
 }
+.car { text-align: start; justify-items: start; font-weight: 400; font-size: 13px; }
+.car strong { font-size: 16px; }
+.car .bad { color: var(--red); font-weight: 600; }

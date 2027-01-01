@@ -1,5 +1,5 @@
 import { channelName, isAllowed, isKey, MIN_KEY, noCookie, sessionCookie } from './auth.js';
-import type { Car, Point } from '../src/types.js';
+import type { Car, Listed, Point, Reading } from '../src/types.js';
 import { BadInput, time } from './check.js';
 import { answerCommand, cancelCommand, createCommand, isId, lastCommands, openCommands } from './commands.js';
 import { prepare, type Db } from './db.js';
@@ -61,11 +61,17 @@ const REAL_VIN = /^[A-HJ-NPR-Z0-9]{17}$/;
 
 /** The car used last comes first. One without a name is looked up, once for each running copy of the server. */
 async function listCars(db: Db, lookUp: typeof lookUpCar, tried: Set<string>) {
-  const { rows } = await db.query<{ vin: string; car: string | null }>(
-    `SELECT vin, max(until) AS last, max(data) FILTER (WHERE kind = 'car') AS car FROM obd.records GROUP BY vin ORDER BY last DESC`,
+  // Times of codes are left out: they may lie before the first time the app was used.
+  const { rows } = await db.query<{ vin: string; car: string | null; first: string | null; last: string | null; trips: number; km: number | null; scan: string | null; reading: string | null }>(
+    `SELECT vin, max(data) FILTER (WHERE kind = 'car') AS car,
+       min(id) FILTER (WHERE kind IN ('reading', 'scan', 'trip')) AS first, max(until) FILTER (WHERE kind IN ('reading', 'scan', 'trip')) AS last,
+       (count(*) FILTER (WHERE kind = 'trip'))::int AS trips, sum((data::json->>'km')::float8) FILTER (WHERE kind = 'trip') AS km,
+       (array_agg(data ORDER BY id DESC) FILTER (WHERE kind = 'scan'))[1] AS scan,
+       (array_agg(data ORDER BY id DESC) FILTER (WHERE kind = 'reading' AND data::json->'values'->'166' IS NOT NULL))[1] AS reading
+     FROM obd.records GROUP BY vin ORDER BY max(until) DESC`,
   );
   return Promise.all(
-    rows.map(async (r) => {
+    rows.map(async (r): Promise<Listed> => {
       let car: Car | null = r.car ? JSON.parse(r.car) : null;
       if (!car && REAL_VIN.test(r.vin) && !tried.has(r.vin)) {
         tried.add(r.vin);
@@ -78,7 +84,10 @@ async function listCars(db: Db, lookUp: typeof lookUpCar, tried: Set<string>) {
           console.error((e as Error).message);
         }
       }
-      return { vin: r.vin, car };
+      return {
+        vin: r.vin, car, first: r.first ?? undefined, last: r.last ?? undefined, trips: r.trips, km: r.km ?? undefined,
+        scan: r.scan ? JSON.parse(r.scan) : undefined, mileage: r.reading ? (JSON.parse(r.reading) as Reading).values[166] : undefined,
+      };
     }),
   );
 }

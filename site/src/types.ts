@@ -10,6 +10,21 @@ export type Scan = {
   milKm?: number;
   milMinutes?: number;
 };
+/** A car in the list of all. The rest is missing for one that has only been seen live. */
+export type Listed = {
+  vin: string;
+  car: Car | null;
+  /** When it was connected. */
+  first?: string;
+  last?: string;
+  trips?: number;
+  /** All trips together. */
+  km?: number;
+  /** The last check. */
+  scan?: Scan;
+  /** As the car itself gave it last. */
+  mileage?: number;
+};
 /** One time that a code was there. It came on between `notSeenAt` and `firstSeen`. */
 export type CodeSpan = { code: string; firstSeen: string; notSeenAt?: string; goneAt?: string };
 export type Reading = {

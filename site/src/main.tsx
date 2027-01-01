@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useRef, useState, type FormEvent } 
 import { createRoot } from 'react-dom/client';
 import { vehicleName } from '../../src/vehicle';
 import { api, DEMO, query, SignedOut } from './api';
+import { Cars } from './Cars';
 import { Codes } from './Codes';
 import { Home } from './Home';
 import { hasVin } from './format';
@@ -15,9 +16,8 @@ import { Bluetooth } from './Bluetooth';
 import { PhoneCard } from './PhoneCard';
 import { withLatest } from './phone';
 import { Trips } from './Trips';
-import type { Car, CarData } from './types';
+import type { CarData, Listed } from './types';
 
-type Listed = { vin: string; car: Car | null };
 type State = { cars: Listed[]; vin?: string; data?: CarData };
 
 const DemoLink = () => <a className="button" href="/?demo">სატესტო მაგალითის ნახვა</a>;
@@ -154,6 +154,9 @@ function App() {
         </div>
       </>
     );
+  } else if (page === 'cars') {
+    const now = (v: string) => v in lives || (phone?.state === 'connected' && (phone.vin ?? '') === v);
+    content = <Cars cars={cars} now={now} name={(c) => nameOf(c, cars)} open={(v) => { picked.current = true; location.hash = '#/'; void show(v); }} />;
   } else if (page === 'terminal') content = <Terminal phone={phone} sending={Object.keys(lives).length > 0} log={log} clearLog={clearLog} tell={tell} />;
   else if (page === 'bluetooth') content = <Bluetooth />;
   else if (!car || !data) {
@@ -179,7 +182,7 @@ function App() {
         </div>
       )}
       {problem}
-      {cars.length > 1 && page !== 'settings' && page !== 'terminal' && page !== 'bluetooth' && (
+      {cars.length > 1 && !['cars', 'settings', 'terminal', 'bluetooth'].includes(page) && (
         <div className="chips cars" role="group" aria-label="მანქანა">
           {cars.map((c) => (
             <button

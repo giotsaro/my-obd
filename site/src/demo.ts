@@ -1,7 +1,7 @@
 import { ElmSimulator } from '../../src/obd/simulator';
 import { readOnly, visible } from '../../src/obd/terminal';
 import type { FromTerminal, Phone, ToTerminal } from './phone';
-import type { Car, CarData, Command, Live, Point, Trip } from './types';
+import type { Car, CarData, Listed, Command, Live, Point, Trip } from './types';
 
 /**
  * The example at /?demo. It takes the place of the server: everything is made up here in the browser, nothing is
@@ -163,7 +163,10 @@ export function answer(method: string, path: string, body?: unknown): unknown {
   const id = new URLSearchParams(rest).get('id') ?? '';
   const of = new URLSearchParams(rest).get('vin') === VIN_2 ? data2 : data;
   // Copies, as from a server: the page must not see a later change by itself.
-  if (method === 'GET' && name === 'cars') return CARS;
+  if (method === 'GET' && name === 'cars') return CARS.map((c): Listed => {
+    const { trips, scans, reading } = c.vin === VIN ? data : data2;
+    return { ...c, first: trips.at(-1)?.id, last: reading!.at, trips: trips.length, km: trips.reduce((a, t) => a + t.km, 0), scan: scans[0] };
+  });
   if (method === 'GET' && name === 'car') return structuredClone(of);
   if (method === 'GET' && name === 'path') return paths.get(id) ?? [];
   if (method === 'GET' && name === 'paths') {
