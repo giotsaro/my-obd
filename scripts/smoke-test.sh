@@ -39,9 +39,24 @@ shots() {
   find . \( -path ./node_modules -o -path ./ios -o -path ./out \) -prune -o \( -path '*shots/*.png' -o -name last.png \) -print |
     while read -r f; do sips -Z 1400 "$f" --out "out/$(basename "$f")" > /dev/null; done
 }
+# Whether the app itself hangs: what its main thread does, and what Maestro wrote last.
+alive() {
+  local pid; pid=$(xcrun simctl spawn booted launchctl list | awk '/UIKitApplication:com.myobd.app/ { print $1 }')
+  echo "----- $1: the app's process is ${pid:-gone}"
+  [ -n "$pid" ] && [ "$pid" != - ] && sample "$pid" 2 -file "$1-sample.txt" > /dev/null 2>&1 && grep -A25 "Call graph" "$1-sample.txt" | cut -c1-200
+  find "debug/$1" -name maestro.log -exec grep -E "ERROR|Exception|WARN" {} + | tail -15 | cut -c1-400
+}
 flow() { # exit code, name, then what Maestro needs
   local code=$1 name=$2; shift 2
   ~/.maestro/bin/maestro test --debug-output "debug/$name" "$@" > "$name.log" 2>&1 && return 0
+  alive "$name"
+  # Maestro's own helper on the simulator sometimes dies, and then no step is marked as failed. Worth one more try.
+  if ! grep -q "FAILED" "$name.log"; then
+    echo "Maestro stopped without a failed step, trying $name again."
+    cp "$name.log" "$name-first.log"
+    ~/.maestro/bin/maestro test --debug-output "debug/$name-again" "$@" > "$name.log" 2>&1 && return 0
+    alive "$name-again"
+  fi
   shots
   tail -c 2500 "$name.log"
   # On GitHub this part is shown beside the run.
