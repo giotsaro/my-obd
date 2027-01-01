@@ -3,6 +3,7 @@ import { explainDtc } from '../../src/obd/dtc';
 import { api } from './api';
 import { clock, hasVin, when } from './format';
 import { Confirm } from './parts';
+import type { Phone } from './phone';
 import { REASONS, type CarData, type CodeSpan, type Command, type Live, type Scan } from './types';
 
 const POLL_MS = 3000;
@@ -67,7 +68,16 @@ function outcome(c: Command): string {
   return [STATUS[c.status], reason, back.length > 0 && `წაშლის შემდეგ ისევ ჩანს: ${back.join(', ')}`].filter(Boolean).join('. ');
 }
 
-function Clear({ vin, scan, command, live, poke, reload }: { vin: string; scan: Scan; command?: Command; live?: Live; poke: () => void; reload: () => Promise<void> }) {
+/** What stands in the way right now, as far as the site can see. */
+function obstacle(vin: string, phone?: Phone, live?: Live): string | undefined {
+  if (!phone) return live ? undefined : 'ტელეფონი ახლა კავშირზე არ არის. გახსენით აპი, თორემ მოთხოვნას 5 წუთში ვადა გაუვა.';
+  if (phone.remoteClear === false) return 'აპში დისტანციური წაშლა გამორთულია. ჩართეთ „დაკავშირების“ გვერდზე.';
+  if (phone.terminal !== 'closed') return 'ტერმინალი ღიაა. ჯერ დახურეთ.';
+  if (phone.state !== 'connected') return 'ტელეფონი ახლა მანქანასთან დაკავშირებული არ არის. ჩართეთ ანთება და აპში დაელოდეთ კავშირს.';
+  return (phone.vin ?? '') === vin ? undefined : 'ტელეფონი ახლა სხვა მანქანასთანაა დაკავშირებული.';
+}
+
+function Clear({ vin, scan, command, live, phone, poke, reload }: { vin: string; scan: Scan; command?: Command; live?: Live; phone?: Phone; poke: () => void; reload: () => Promise<void> }) {
   const waiting = command?.status === 'open';
   useEffect(() => {
     if (!waiting) return;
@@ -75,11 +85,13 @@ function Clear({ vin, scan, command, live, poke, reload }: { vin: string; scan: 
     return () => clearInterval(t);
   }, [waiting, reload]);
 
+  const problem = obstacle(vin, phone, live);
   if (waiting) {
     return (
       <div className="card" role="status">
         <h2>წაშლის მოთხოვნა ელოდება ტელეფონს</h2>
         <p>ძალაშია {clock(command.expires)}-მდე. შესრულდება, თუ ტელეფონი მანქანასთანაა, აპი გახსნილია, ადაპტერს უკავშირდება და ინტერნეტი აქვს.</p>
+        {problem && <p className="warning">{problem}</p>}
         <button onClick={() => api('DELETE', `commands/${command.id}`).then(reload, reload)}>მოთხოვნის გაუქმება</button>
       </div>
     );
@@ -92,6 +104,7 @@ function Clear({ vin, scan, command, live, poke, reload }: { vin: string; scan: 
       {command && Date.now() - Date.parse(command.created) < 3600000 && <p className={command.status === 'done' ? 'card ok' : 'card'} role="status">{outcome(command)}</p>}
       {codes.length > 0 && (
         <div className="card">
+          {problem && <p className="warning">{problem}</p>}
           {live?.engine === 'running' && <p className="warning">ძრავი ახლა მუშაობს. წასაშლელად გამორთეთ და დატოვეთ მხოლოდ ანთება.</p>}
           {live?.engine === 'unknown' && <p className="dim">აპი ახლა ვერ ადასტურებს, რომ ძრავი გამორთულია. თუ ეს წაშლის დროსაც ასე იქნება, კოდებს არ წაშლის.</p>}
           <Confirm
@@ -114,7 +127,7 @@ function Clear({ vin, scan, command, live, poke, reload }: { vin: string; scan: 
   );
 }
 
-export function Codes({ vin, data, live, poke, reload }: { vin: string; data: CarData; live?: Live; poke: () => void; reload: () => Promise<void> }) {
+export function Codes({ vin, data, live, phone, poke, reload }: { vin: string; data: CarData; live?: Live; phone?: Phone; poke: () => void; reload: () => Promise<void> }) {
   const [last, ...older] = data.scans;
   const gone = data.codes.filter((c) => c.goneAt);
   const closed = data.commands.filter((c) => c.status !== 'open');
@@ -129,7 +142,7 @@ export function Codes({ vin, data, live, poke, reload }: { vin: string; data: Ca
               <ScanView scan={last} spans={data.codes} />
               {codesOf(last).length > 0 && <p className="dim">მიზეზები სავარაუდოა. ნაწილის შეცვლამდე შემოწმებაა საჭირო.</p>}
             </div>
-            <Clear vin={vin} scan={last} command={data.commands[0]} live={live} poke={poke} reload={reload} />
+            <Clear vin={vin} scan={last} command={data.commands[0]} live={live} phone={phone} poke={poke} reload={reload} />
           </div>
         )}
         {(gone.length > 0 || closed.length > 0 || older.length > 0) && (

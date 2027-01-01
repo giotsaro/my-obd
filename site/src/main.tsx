@@ -174,7 +174,7 @@ function App() {
     );
   } else if (page === 'trips' || page === 'trip') content = <Trips key={car.vin} vin={car.vin} trips={data.trips} id={page === 'trip' ? id : undefined} reload={reload} />;
   else if (page === 'map') content = <MapPage key={car.vin} vin={car.vin} data={data} />;
-  else if (page === 'codes') content = <Codes key={car.vin} vin={car.vin} data={data} live={live} poke={poke} reload={reload} />;
+  else if (page === 'codes') content = <Codes key={car.vin} vin={car.vin} data={data} live={live} phone={phone} poke={poke} reload={reload} />;
   else content = <Home key={`${car.vin} ${demoOn}`} name={nameOf(car, cars)} vin={car.vin} data={data} live={live} phone={phone} />;
 
   return (

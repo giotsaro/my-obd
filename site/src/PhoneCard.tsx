@@ -32,7 +32,7 @@ export function PhoneCard({ phone, sending, here }: { phone?: Phone; sending?: b
   return (
     <div className="card phone">
       <p className={state === 'connected' || state === 'asleep' ? 'ok' : undefined}>{STATE[state]}</p>
-      <p className="dim">{[link && LINK[link], adapter && `ადაპტერი: ${adapter}`].filter(Boolean).join(' · ')}</p>
+      {(link || adapter) && <p className="dim">{[link && LINK[link], adapter && `ადაპტერი: ${adapter}`].filter(Boolean).join(' · ')}</p>}
       {terminal !== 'closed' && !here && <p>ტერმინალი ღიაა, ამიტომ ჩვეულებრივი მონაცემები ახლა არ მოდის. <a href="#/terminal">ტერმინალი</a></p>}
       {busy && <p>{BUSY[busy]}</p>}
       {error && <p className="error">{error}</p>}
@@ -43,7 +43,7 @@ export function PhoneCard({ phone, sending, here }: { phone?: Phone; sending?: b
           <Copy text={report} />
         </details>
       )}
-      <p className="dim">{[savedAt && `ბოლო ატვირთვა: ${when(savedAt)}`, remoteClear !== undefined && `კოდების დისტანციური წაშლა აპში ${remoteClear ? 'ჩართულია' : 'გამორთულია'}`].filter(Boolean).join(' · ')}</p>
+      {(savedAt || remoteClear !== undefined) && <p className="dim">{[savedAt && `ბოლო ატვირთვა: ${when(savedAt)}`, remoteClear !== undefined && `კოდების დისტანციური წაშლა აპში ${remoteClear ? 'ჩართულია' : 'გამორთულია'}`].filter(Boolean).join(' · ')}</p>}
     </div>
   );
 }
