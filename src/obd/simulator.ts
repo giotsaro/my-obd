@@ -1,6 +1,8 @@
 import type { Transport } from './transport';
 
 /** A small ELM327 on an 11-bit CAN car. Used by demo mode and by the tests. */
+export const DEMO_VIN = 'DEM00000000000001';
+
 export class ElmSimulator {
   /** Older cars do not give their mileage. */
   odometerKm?: number;
@@ -13,7 +15,7 @@ export class ElmSimulator {
   private cleared = false;
   private started = Date.now();
 
-  constructor(private vin = 'DEM00000000000001') {}
+  constructor(private vin = DEMO_VIN) {}
 
   reply(cmdRaw: string): string {
     const cmd = cmdRaw.replace(/\s+/g, '').toUpperCase();
