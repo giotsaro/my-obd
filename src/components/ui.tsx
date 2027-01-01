@@ -48,7 +48,7 @@ export function Link({ label, onPress }: { label: string; onPress: () => void })
 
 export function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
-    <Pressable accessible accessibilityRole="switch" accessibilityState={{ checked: on }} accessibilityLabel={`${label}: ${on ? 'ჩართულია' : 'გამორთულია'}`} onPress={() => onChange(!on)} style={s.between}>
+    <Pressable accessible accessibilityRole="switch" aria-checked={on} accessibilityLabel={`${label}: ${on ? 'ჩართულია' : 'გამორთულია'}`} onPress={() => onChange(!on)} style={s.between}>
       <Text style={[s.text, s.grow]}>{label}</Text>
       <View pointerEvents="none">
         <Switch value={on} trackColor={{ true: C.accent, false: C.line }} />
