@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
-import { Button, s } from './ui';
+import { Text } from 'react-native';
+import { Button, Fold, s } from './ui';
 
 const INTERNET_TEST_URL = 'https://www.apple.com/library/test/success.html';
 const INTERNET_TIMEOUT_MS = 6000;
@@ -22,8 +22,7 @@ export function Internet() {
     }
   };
   return (
-    <View style={s.card}>
-      <Text style={s.heading}>ინტერნეტი</Text>
+    <Fold title="ინტერნეტი" state="მუშაობს თუ არა ადაპტერის Wi-Fi-სთან ერთად">
       {state === 'yes' && <Text style={s.ok}>ინტერნეტი მუშაობს</Text>}
       {state === 'no' && (
         <Text style={s.text}>
@@ -31,6 +30,6 @@ export function Internet() {
         </Text>
       )}
       <Button label={state === 'checking' ? 'მოწმდება…' : 'შემოწმება'} disabled={state === 'checking'} onPress={check} />
-    </View>
+    </Fold>
   );
 }

@@ -1,10 +1,11 @@
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
 import { ActivityIndicator, Text, TextInput, View } from 'react-native';
 import { Automatic } from '../../components/automatic';
 import { AdapterReport, Bluetooth } from '../../components/bluetooth';
 import { Site } from '../../components/site';
 import { Internet } from '../../components/internet';
-import { Button, C, Page, s } from '../../components/ui';
+import { Button, C, Fold, Link, Page, s } from '../../components/ui';
 import { useObdContext } from '../../ObdContext';
 import type { Target } from '../../useObd';
 
@@ -14,11 +15,11 @@ export default function Connect() {
     <Page title="დაკავშირება">
       {report && <AdapterReport report={report} />}
       <Adapter />
-      <Terminal />
       <Automatic />
       <Site />
       {/* Bluetooth leaves the phone's internet alone. */}
       {settings.link === 'wifi' && <Internet />}
+      <Terminal />
     </Page>
   );
 }
@@ -26,11 +27,10 @@ export default function Connect() {
 function Terminal() {
   const router = useRouter();
   return (
-    <View style={s.card}>
-      <Text style={s.heading}>ტერმინალი</Text>
-      <Text style={s.dim}>კავშირის შესამოწმებლად: წერთ ბრძანებას და ხედავთ ადაპტერის პასუხს უცვლელად. მუშაობს ზემოთ არჩეულ ადაპტერთან, Wi-Fi-ით ან Bluetooth-ით. ინტერნეტი არ სჭირდება.</Text>
+    <Fold title="ტერმინალი" state="კავშირის შესამოწმებლად">
+      <Text style={s.dim}>წერთ ბრძანებას და ხედავთ ადაპტერის პასუხს უცვლელად. მუშაობს ზემოთ არჩეულ ადაპტერთან, Wi-Fi-ით ან Bluetooth-ით. ინტერნეტი არ სჭირდება.</Text>
       <Button label="ტერმინალის გახსნა" onPress={() => router.navigate('/terminal')} />
-    </View>
+    </Fold>
   );
 }
 
@@ -93,12 +93,14 @@ function Adapter() {
 
 function Wifi({ onConnect }: { onConnect: () => void }) {
   const { settings, setSettings } = useObdContext();
+  const [address, setAddress] = useState(false);
   return (
     <>
       <Text style={s.text}>1. შეაერთეთ ადაპტერი და ჩართეთ ანთება.</Text>
       <Text style={s.text}>2. iPhone-ის პარამეტრებში აირჩიეთ ადაპტერის Wi-Fi.</Text>
       <Text style={s.text}>3. დაბრუნდით აქ და დააჭირეთ ღილაკს.</Text>
-      <View style={s.row}>
+      {!address && <Link label={`მისამართი: ${settings.host}:${settings.port}`} onPress={() => setAddress(true)} />}
+      {address && <View style={s.row}>
         <View style={s.host}>
           <Text style={s.dim}>IP მისამართი</Text>
           <TextInput style={s.input} value={settings.host} onChangeText={(host) => setSettings({ ...settings, host })} accessibilityLabel="IP მისამართი" autoCapitalize="none" autoCorrect={false} keyboardType="numbers-and-punctuation" />
@@ -107,7 +109,7 @@ function Wifi({ onConnect }: { onConnect: () => void }) {
           <Text style={s.dim}>პორტი</Text>
           <TextInput style={s.input} value={settings.port} onChangeText={(port) => setSettings({ ...settings, port })} accessibilityLabel="პორტი" keyboardType="number-pad" />
         </View>
-      </View>
+      </View>}
       <Button primary label="ადაპტერთან დაკავშირება" onPress={onConnect} />
     </>
   );

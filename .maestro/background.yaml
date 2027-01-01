@@ -12,6 +12,10 @@ appId: com.myobd.app
     commands:
       - tapOn: "დაკავშირება"
       - scrollUntilVisible:
+          element: "ავტომატურად.*"
+          centerElement: true
+      - tapOn: "ავტომატურად.*"
+      - scrollUntilVisible:
           element: "ფონური მუშაობა და მარშრუტი: ჩართულია"
           centerElement: true
       - tapOn: "ფონური მუშაობა და მარშრუტი: ჩართულია"

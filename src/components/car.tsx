@@ -8,7 +8,7 @@ import { useVehicle } from '../useVehicle';
 import type { ParkedCar } from '../history';
 import { vehicleName } from '../vehicle';
 import { warnings } from '../warnings';
-import { Button, C, formatTime, s } from './ui';
+import { Button, C, formatTime, Link, s } from './ui';
 
 export function Car({ vin, demo }: { vin?: string; demo: boolean }) {
   const { onVehicle } = useObdContext();
@@ -20,7 +20,7 @@ export function Car({ vin, demo }: { vin?: string; demo: boolean }) {
     return (
       <>
         <Text style={s.heading}>{vehicleName(vehicle)}</Text>
-        {!demo && <Button label="სახელის შესწორება" onPress={() => { setName(vehicleName(vehicle)); setEditing(true); }} />}
+        {!demo && <Link label="სახელის შესწორება" onPress={() => { setName(vehicleName(vehicle)); setEditing(true); }} />}
       </>
     );
   }

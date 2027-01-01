@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { useObdContext } from '../ObdContext';
 import { oilWarning, typedKm } from '../service';
-import { Button, C, s } from './ui';
+import { Button, C, Link, s } from './ui';
 
 export function OilWarning({ vin }: { vin?: string }) {
   const text = oilWarning(useObdContext().service.of(vin).left);
@@ -38,7 +38,7 @@ export function ServiceCard({ vin }: { vin?: string }) {
           onCancel={done}
         />
       ) : (
-        !km?.car && <Button label={total === undefined ? 'გარბენის ჩაწერა' : 'გარბენის შესწორება'} onPress={() => setEditing('km')} />
+        !km?.car && (total === undefined ? <Button label="გარბენის ჩაწერა" onPress={() => setEditing('km')} /> : <Link label="გარბენის შესწორება" onPress={() => setEditing('km')} />)
       )}
       {oil && (
         <Text style={s.text}>
@@ -55,8 +55,10 @@ export function ServiceCard({ vin }: { vin?: string }) {
           }}
           onCancel={done}
         />
+      ) : oil ? (
+        <Link label="ზეთის მონაცემების შესწორება" onPress={() => setEditing('oil')} />
       ) : (
-        <Button label={oil ? 'ზეთის მონაცემების შესწორება' : 'ზეთის შეხსენების ჩართვა'} onPress={() => setEditing('oil')} />
+        <Button label="ზეთის შეხსენების ჩართვა" onPress={() => setEditing('oil')} />
       )}
       {oil && !editing && total !== undefined && (
         <Button label="ზეთი ახლა შევცვალე" onPress={() => service.change(vin, (x) => ({ ...x, oil: { ...x.oil!, km: Math.round(total) } }))} />
