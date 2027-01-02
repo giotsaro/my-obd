@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { Text, View } from 'react-native';
 import { findCode } from '../../codeLog';
-import { Clear, OldScan, Scan } from '../../components/codes';
+import { Clear, OldScan, Scan, UsedCar } from '../../components/codes';
 import { CarPicker } from '../../components/cars';
 import { Button, Page, s } from '../../components/ui';
 import { useObdContext } from '../../ObdContext';
@@ -41,6 +41,7 @@ export default function Codes() {
           {history.filter((x) => x.at !== lastScan.at).map((x) => <OldScan key={x.at} scan={x} />)}
         </View>
       )}
+      {lastScan && <UsedCar scan={lastScan} />}
     </Page>
   );
 }

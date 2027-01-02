@@ -20,6 +20,8 @@ type Remote = {
   /** Someone may have just opened the site. */
   onNews: () => void;
   onTerminal: (message: any) => void;
+  /** The site asks for a fresh look at the codes. */
+  onCheck: () => void;
   /** The person lets the site clear codes. */
   allowed: () => boolean;
   asleep: () => boolean;
@@ -102,7 +104,7 @@ export function useRemote(options: Remote) {
       if (live.current || opening) return;
       opening = true;
       const site = await now.current.access();
-      const line = site && (await openLive(site, news, (m) => now.current.onTerminal(m)).catch(() => undefined));
+      const line = site && (await openLive(site, news, (m) => now.current.onTerminal(m), () => now.current.onCheck()).catch(() => undefined));
       opening = false;
       if (ended) line?.close();
       else live.current = line;

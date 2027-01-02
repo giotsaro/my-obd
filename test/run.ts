@@ -15,6 +15,8 @@ import { ElmSimulator } from '../src/obd/simulator';
 import { readOnly, visible } from '../src/obd/terminal';
 import { checkSite, parseAddress, unsent, upload, type Item, type Sent } from '../src/upload';
 import { mileage, oilLeft, oilWarning, settle, typedKm, type Service } from '../src/service';
+import { monitorsOf } from '../src/obd/monitors';
+import { readiness } from '../src/readiness';
 import { listCars } from '../src/carList';
 import { warnings } from '../src/warnings';
 import type { Transport } from '../src/obd/transport';
@@ -111,11 +113,28 @@ test('full session over TCP', async () => {
   assert.equal(await elm.voltage(), 14.1);
   assert.equal((await elm.readFuel(60))?.per, '100km');
   assert.equal((await elm.readFuel(0))?.per, 'hour');
-  assert.deepEqual(await elm.scan(), { stored: ['P0420', 'P0171'], pending: ['P0302'], permanent: [], checkEngine: true, milKm: 120, milMinutes: 150 });
+  assert.deepEqual(await elm.scan(), { stored: ['P0420', 'P0171'], pending: ['P0302'], permanent: [], checkEngine: true, milKm: 120, milMinutes: 150, clearedKm: 2140, clearedMinutes: 3300, warmUps: 61,
+    monitors: { ready: ['misfire', 'fuel', 'components', 'catalyst', 'evap', 'o2', 'o2Heater'], waiting: [] } });
+  assert.equal(readiness(await elm.scan())?.doubt, false);
   await elm.clearDtcs();
-  assert.deepEqual((await elm.scan()).stored, []);
+  const after = await elm.scan();
+  assert.deepEqual(after.stored, []);
+  assert.deepEqual(after.monitors?.waiting, ['catalyst', 'evap', 'o2', 'o2Heater']);
+  assert.equal(readiness(after)?.doubt, true);
   elm.close();
   s.close();
+});
+
+test('tells whether a clean car was only just cleared', () => {
+  // Petrol, diesel, and a module that has no checks of its own.
+  assert.deepEqual(monitorsOf([[0, 0x07, 0x65, 0x04], [0, 0, 0, 0]])?.waiting, ['evap']);
+  assert.deepEqual(monitorsOf([[0, 0x1f, 0xc3, 0x42]])?.waiting, ['misfire', 'nox', 'dpf']);
+  assert.equal(monitorsOf([[0, 0, 0, 0]]), undefined);
+  assert.equal(monitorsOf([[0x82]]), undefined);
+  assert.equal(readiness({ stored: [] }), undefined);
+  assert.equal(readiness({ stored: [], monitors: { ready: ['o2'], waiting: ['evap'] } })?.doubt, false);
+  assert.equal(readiness({ stored: [], clearedKm: 12 })?.doubt, true);
+  assert.equal(readiness({ stored: [], clearedKm: 9000, permanent: ['P0420'] })?.doubt, true);
 });
 
 test('refused clear is reported', async () => {

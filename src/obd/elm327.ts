@@ -12,6 +12,7 @@ import {
   type FuelSource,
   type FuelUse,
 } from './fuel';
+import { monitorsOf, type Monitors } from './monitors';
 import { PIDS, RPM_PID, SPEED_PID, type Pid } from './pids';
 import {
   ObdError,
@@ -36,6 +37,11 @@ export type ScanResult = {
   /** How far the car went, and for how many minutes its engine ran, with the warning light on. */
   milKm?: number;
   milMinutes?: number;
+  /** Since the codes were last cleared: distance, minutes of running, and how often the engine warmed up. */
+  clearedKm?: number;
+  clearedMinutes?: number;
+  warmUps?: number;
+  monitors?: Monitors;
 };
 /** What the car measured when it stored `code`: values by PID. */
 export type FreezeFrame = { code: string; values: Record<number, number> };
@@ -48,8 +54,14 @@ const RECOVERY_TIMEOUT_MS = 2000;
 const RUN_TIME = 0x1f;
 const MIL_KM = 0x21;
 const MIL_MINUTES = 0x4d;
+const WARM_UPS = 0x30;
+const CLEARED_KM = 0x31;
+const CLEARED_MINUTES = 0x4e;
 /** A hybrid that is ready to drive keeps its 12 V battery at or above this (Kia Niro: 12.8 to 15.1 V). */
 const READY_VOLTS = 12.8;
+
+const lightOf = (status: number[][]) =>
+  status.length ? { on: status.some(([a]) => (a & 0x80) !== 0), codes: status.reduce((n, [a]) => n + (a & 0x7f), 0) } : undefined;
 
 export class Elm327 {
   onDisconnect: (reason?: string) => void = () => {};
@@ -162,29 +174,34 @@ export class Elm327 {
     if (!stored) throw new ObdError('NO_DATA');
     const pending = (await this.dtcs(0x07)) ?? [];
     const permanent = await this.dtcs(0x0a);
-    return {
-      stored,
-      pending,
-      permanent,
-      checkEngine: (await this.warningLight())?.on,
-      ...(await this.sinceWarning()),
-    };
+    const status = await this.status();
+    const monitors = monitorsOf(status);
+    return { stored, pending, permanent, checkEngine: lightOf(status)?.on, ...(await this.counters()), ...(monitors && { monitors }) };
   }
 
   /** The state of the check engine light and the number of confirmed codes. Much quicker than a scan. */
   async warningLight(): Promise<{ on: boolean; codes: number } | undefined> {
-    const status = (await this.optional('0101')).filter(({ data }) => data[0] === 0x41 && data[1] === 0x01 && data.length >= 3);
-    if (!status.length) return undefined;
-    return { on: status.some(({ data }) => (data[2] & 0x80) !== 0), codes: status.reduce((n, { data }) => n + (data[2] & 0x7f), 0) };
+    return lightOf(await this.status());
   }
 
-  private async sinceWarning(): Promise<Pick<ScanResult, 'milKm' | 'milMinutes'>> {
-    const word = async (pid: number) => {
-      const b = this.supported.has(pid) ? await this.live(pid, 2) : undefined;
-      return b && b[0] * 256 + b[1];
-    };
-    const [milKm, milMinutes] = [await word(MIL_KM), await word(MIL_MINUTES)];
-    return { ...(milKm !== undefined && { milKm }), ...(milMinutes !== undefined && { milMinutes }) };
+  /** PID 01 from every control module that gives it. */
+  private async status(): Promise<number[][]> {
+    return (await this.optional('0101')).filter(({ data }) => data[0] === 0x41 && data[1] === 0x01 && data.length >= 3).map(({ data }) => data.slice(2, 6));
+  }
+
+  private async counters(): Promise<Pick<ScanResult, 'milKm' | 'milMinutes' | 'clearedKm' | 'clearedMinutes' | 'warmUps'>> {
+    const found: Record<string, number> = {};
+    for (const [name, pid, bytes] of [
+      ['milKm', MIL_KM, 2],
+      ['milMinutes', MIL_MINUTES, 2],
+      ['clearedKm', CLEARED_KM, 2],
+      ['clearedMinutes', CLEARED_MINUTES, 2],
+      ['warmUps', WARM_UPS, 1],
+    ] as const) {
+      const b = this.supported.has(pid) ? await this.live(pid, bytes) : undefined;
+      if (b) found[name] = b.slice(0, bytes).reduce((n, x) => n * 256 + x, 0);
+    }
+    return found;
   }
 
   /** undefined when the car keeps none. */

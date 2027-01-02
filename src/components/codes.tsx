@@ -4,7 +4,8 @@ import { explainDtc } from '../obd/dtc';
 import type { CodeEvent } from '../codeLog';
 import type { SavedScan } from '../history';
 import { PIDS } from '../obd/pids';
-import { Button, formatTime, Link, s } from './ui';
+import { readiness } from '../readiness';
+import { Button, Fold, formatTime, Link, s } from './ui';
 
 /** The app can only know when it looked, not the moment itself. */
 function since({ firstSeen, notSeenAt }: CodeEvent) {
@@ -21,10 +22,12 @@ export function Scan({ scan, eventOf }: { scan: SavedScan; /** When a code came 
   ];
   const found = groups.filter(([, codes]) => codes.length);
   const when = formatTime(scan.at);
+  const ready = readiness(scan);
   const report = [
     `OBD შემოწმება, ${when}`,
     `VIN: ${scan.vin ?? '–'}`,
     ...(found.length ? found.flatMap(([name, codes]) => [`${name}:`, ...codes.flatMap(reportLines)]) : ['კოდები არ მოიძებნა']),
+    ...(ready ? ['', `შემოწმება ყიდვისას: ${ready.title}`, ...ready.why] : []),
   ].join('\n');
   return (
     <>
@@ -54,6 +57,22 @@ export function Scan({ scan, eventOf }: { scan: SavedScan; /** When a code came 
       {found.length > 0 && <Text style={s.dim}>მიზეზები სავარაუდოა. ნაწილის შეცვლამდე შემოწმებაა საჭირო.</Text>}
       <Button label="გაზიარება" onPress={() => Share.share({ message: report }).catch(() => {})} />
     </>
+  );
+}
+
+/** For someone about to buy the car: no codes means little if they were cleared yesterday. */
+export function UsedCar({ scan }: { scan: SavedScan }) {
+  const r = readiness(scan);
+  if (!r) return null;
+  return (
+    <Fold title="შემოწმება ყიდვისას" state={r.title} good={!r.doubt} open={r.doubt}>
+      {r.why.map((x) => <Text key={x} style={s.text}>{x}</Text>)}
+      <Text style={s.dim}>
+        {r.doubt
+          ? 'ასე ჩანს მაშინაც, თუ აკუმულატორი მოხსნეს ან კოდები თქვენ წაშალეთ. ყიდვამდე მანქანა სხვადასხვა სიჩქარით ატარეთ და კოდები თავიდან წაიკითხეთ.'
+          : 'ეს ძრავისა და გამონაბოლქვის სისტემას ეხება. აირბაგს, ABS-ს და ძარას ეს შემოწმება არ ხედავს.'}
+      </Text>
+    </Fold>
   );
 }
 

@@ -19,7 +19,12 @@ export const routeKey = (start: string) => `route:${start}`;
 
 export type SavedScan = ScanResult & { at: string; vin?: string; /** Saved before clearing, which erases it from the car. */ freezeFrame?: FreezeFrame };
 /** The last values of one drive. */
-export type SavedReading = { at: string; vin?: string; voltage?: number; values: Record<number, number>; fuel?: FuelUse };
+export type SavedReading = { at: string; vin?: string; voltage?: number; values: Record<number, number>; fuel?: FuelUse;
+  /** The lowest battery voltage with the engine off. */
+  restVoltage?: number;
+  mileage?: { km: number; exact: boolean };
+  oil?: { km: number; every: number; left?: number };
+};
 export type ParkedCar = Place & { vin?: string };
 
 const MAX_READINGS = 200;
@@ -63,8 +68,8 @@ export async function historyItems(current?: string): Promise<Item[]> {
     ...(codes?.events ?? []).map((c): Item => ({
       list: 'codes', id: `${c.firstSeen} ${c.code}`, key: `${c.vin ?? ''} ${c.firstSeen} ${c.code}`, mark: c.updated, body: async () => c,
     })),
-    ...dated('readings', readings ?? [], ({ at, vin, voltage, values, fuel }) => ({
-      at, vin, voltage, values, fuel: fuel && { litres: fuel.litres, per: fuel.per, estimated: fuel.estimated },
+    ...dated('readings', readings ?? [], ({ at, vin, voltage, values, fuel, restVoltage, mileage, oil }) => ({
+      at, vin, voltage, values, restVoltage, mileage, oil, fuel: fuel && { litres: fuel.litres, per: fuel.per, estimated: fuel.estimated },
     })),
     ...(trips ?? [])
       .filter((t) => t.start !== current)

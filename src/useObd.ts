@@ -122,6 +122,16 @@ export function useObd() {
   const site = useSite(currentTrip);
   const service = useService(trips, status === 'connected' ? { vin: car?.vin, km: values[ODOMETER_PID] } : undefined);
 
+  /** Mileage and oil as the site gets them. */
+  const serviceShown = useRef((_vin?: string): Pick<SavedReading, 'mileage' | 'oil'> => ({}));
+  serviceShown.current = (vin) => {
+    const { km, total, oil, left } = service.of(vin);
+    return {
+      mileage: total === undefined ? undefined : { km: Math.round(total), exact: !!km?.car },
+      oil: oil && { ...oil, left: left === undefined ? undefined : Math.round(left) },
+    };
+  };
+
   const elm = useRef<Elm327>(undefined);
   const speedOnly = useRef(false);
   // A connection outlives many renders, so it reads these instead of the state of the render it began in.
@@ -217,6 +227,11 @@ export function useObd() {
     hasSite: !!site.address,
     onNews: () => mirror(),
     onTerminal: (m) => terminal.fromSite(m),
+    // A car that is switched off is asked once; if it answers, its codes are checked anyway.
+    onCheck: () => {
+      if (live.current) act('scan');
+      else if (elm.current) tryCar();
+    },
     online: !!site.address && (status === 'connected' || status === 'asleep'),
     allowed: () => settingsNow.current.remoteClear,
     asleep: () => !!elm.current && !live.current,
@@ -251,6 +266,7 @@ export function useObd() {
     const seen: SavedCar = { at: new Date().toISOString(), vin: e.vin, adapter: e.adapter, values: {} };
     const save = () => !isDemo && saveCar({ ...seen, values: { ...seen.values } });
     let savedAt = 0;
+    let lastVolts: number | undefined;
     setValues({});
     setFuel(undefined);
     setVoltage(undefined);
@@ -288,7 +304,12 @@ export function useObd() {
         setFuel(f);
       },
       onVoltage: (v) => {
-        if (v !== undefined) seen.voltage = v;
+        if (v !== undefined) {
+          // The lower of two in a row would also catch the moment of starting.
+          if (!seen.values[RPM_PID] && !seen.values[SPEED_PID] && lastVolts !== undefined) seen.restVoltage = Math.min(seen.restVoltage ?? Infinity, Math.max(v, lastVolts));
+          seen.voltage = v;
+        }
+        lastVolts = v;
         setVoltage(v);
       },
       onSample: (x) => addToTrip(x, !isDemo && following.current.on),
@@ -334,7 +355,7 @@ export function useObd() {
     }
     // Unless another car is being connected already, keep the very last readings.
     if (!elm.current || active()) save();
-    if (Object.keys(seen.values).length) await addReading(seen).catch(() => {});
+    if (Object.keys(seen.values).length) await addReading({ ...seen, ...serviceShown.current(e.vin) }).catch(() => {});
     site.send();
     return why;
   };
@@ -520,7 +541,6 @@ export function useObd() {
   const terminal = useTerminal({ lend, explain: (e) => explain(e, settingsNow.current.link === 'ble'), onOut: (out) => remote.tell('terminal-out', out) });
 
   const homeVin = status === 'connected' ? car?.vin : lastCar?.vin;
-  const serviceNow = service.of(homeVin);
   /** What the app shows besides the car's values, for the site. */
   const shown = {
     state: status,
@@ -531,11 +551,10 @@ export function useObd() {
     report,
     busy,
     // A check that found nothing new is not uploaded, but the app shows it.
-    scan: scan && { at: scan.at, stored: scan.stored, pending: scan.pending, permanent: scan.permanent },
+    scan: scan && { at: scan.at, stored: scan.stored, pending: scan.pending, permanent: scan.permanent, clearedKm: scan.clearedKm, clearedMinutes: scan.clearedMinutes, warmUps: scan.warmUps, monitors: scan.monitors },
     remoteClear: settings.remoteClear,
     savedAt: site.at,
-    mileage: serviceNow.total === undefined ? undefined : { km: Math.round(serviceNow.total), exact: !!serviceNow.km?.car },
-    oil: serviceNow.oil && { ...serviceNow.oil, left: serviceNow.left === undefined ? undefined : Math.round(serviceNow.left) },
+    ...serviceShown.current(homeVin),
     terminal: terminal.state,
   };
   const mirror = () => {
