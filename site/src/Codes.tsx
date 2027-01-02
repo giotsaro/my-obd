@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { explainDtc } from '../../src/obd/dtc';
+import { readiness, type ReadinessFields } from '../../src/readiness';
 import { api } from './api';
 import { clock, hasVin, when } from './format';
 import { Confirm } from './parts';
@@ -31,6 +32,17 @@ function Code({ code, kinds, span }: { code: string; kinds: string[]; span?: Cod
   );
 }
 
+/** Whether a missing code can be believed, in the app's words. */
+function Ready({ scan }: { scan: Scan }) {
+  const r = readiness(scan as ReadinessFields);
+  return r ? (
+    <div className="code">
+      <p className={r.doubt ? 'since' : 'ok'}>{r.title}</p>
+      {r.why.map((w) => <p key={w} className="dim">{w}</p>)}
+    </div>
+  ) : null;
+}
+
 function ScanView({ scan, spans }: { scan: Scan; spans: CodeSpan[] }) {
   const groups: [string, string[]][] = [['დადასტურებული', scan.stored], ['მოლოდინში', scan.pending], ['მუდმივი', scan.permanent ?? []]];
   return (
@@ -49,6 +61,7 @@ function ScanView({ scan, spans }: { scan: Scan; spans: CodeSpan[] }) {
           span={spans.find((x) => x.code === c && x.firstSeen <= scan.at && (!x.goneAt || x.goneAt > scan.at))}
         />
       ))}
+      <Ready scan={scan} />
     </>
   );
 }
@@ -86,8 +99,12 @@ function CheckNow({ phone, scan, check }: { phone: Phone; scan?: Scan; check: ()
   const [asked, setAsked] = useState<{ before?: string; error?: string }>();
   const [said, setSaid] = useState<{ text: string; good: boolean }>();
   const working = phone.busy === 'scan';
-  const found = asked && phone.scan && phone.scan.at !== asked.before ? phone.scan : undefined;
+  const found = asked && phone.scan && phone.scan.at > (asked.before ?? '') ? phone.scan : undefined;
   const failed = asked && !working && phone.error !== asked.error ? phone.error : undefined;
+  // The app forgets the last failure when it begins, so the same one may come again.
+  useEffect(() => {
+    if (working) setAsked((a) => a && { ...a, error: undefined });
+  }, [working]);
   useEffect(() => {
     if (found) {
       const n = codesOf(found).length;

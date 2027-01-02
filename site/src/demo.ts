@@ -73,7 +73,7 @@ const data: CarData = {
   reading: { at: iso(seen), voltage: 12.4, values: { 12: 0, 13: 0, 5: 64, 47: 41, 70: 9 } },
   parked: { at: iso(seen), lat: home[0], lon: home[1] },
   scans: [
-    { at: iso(seen), stored: ['P0301'], pending: ['P0171'], checkEngine: true, milKm: 28 },
+    { at: iso(seen), stored: ['P0301'], pending: ['P0171'], checkEngine: true, milKm: 28, clearedKm: 2140, warmUps: 90, monitors: { ready: ['misfire', 'fuel', 'components', 'catalyst', 'o2', 'o2Heater', 'egr'], waiting: ['evap'] } },
     { at: iso(lit - 9 * 60 * MINUTE), stored: [], pending: [], checkEngine: false },
   ],
   codes: [
@@ -150,7 +150,7 @@ const [, ...home2] = paths.get(trips2[0].id)!.at(-1)!;
 const data2: CarData = {
   reading: { at: trips2[0].end, voltage: 12.6, values: { 12: 0, 13: 0, 5: 88, 47: 63, 70: 7 } },
   parked: { at: trips2[0].end, lat: home2[0], lon: home2[1] },
-  scans: [{ at: trips2[0].id, stored: [], pending: [], checkEngine: false }],
+  scans: [{ at: trips2[0].id, stored: [], pending: [], checkEngine: false, clearedKm: 35, clearedMinutes: 50, monitors: { ready: ['misfire', 'fuel', 'components'], waiting: ['catalyst', 'evap', 'o2'] } }],
   codes: [],
   trips: trips2,
   commands: [],
