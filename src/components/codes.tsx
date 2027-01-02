@@ -4,7 +4,7 @@ import { explainDtc } from '../obd/dtc';
 import type { CodeEvent } from '../codeLog';
 import type { SavedScan } from '../history';
 import { PIDS } from '../obd/pids';
-import { Button, formatTime, s } from './ui';
+import { Button, formatTime, Link, s } from './ui';
 
 /** The app can only know when it looked, not the moment itself. */
 function since({ firstSeen, notSeenAt }: CodeEvent) {
@@ -42,7 +42,7 @@ export function Scan({ scan, eventOf }: { scan: SavedScan; /** When a code came 
         <View key={name} style={s.group}>
           <Text style={s.dim}>{name}</Text>
           {codes.map((c) => (
-            <Code key={c} code={c} event={codes === scan.stored ? eventOf?.(c) : undefined} />
+            <Code key={c} code={c} alone={found.flatMap(([, x]) => x).length === 1} event={codes === scan.stored ? eventOf?.(c) : undefined} />
           ))}
         </View>
       ))}
@@ -83,16 +83,18 @@ function reportLines(code: string): string[] {
   return [`${code} – ${title}`, ...(causes.length ? [exact ? '  სავარაუდო მიზეზები:' : '  ამ ჯგუფის ხშირი მიზეზები:', ...causes.map((x) => `  • ${x}`)] : [])];
 }
 
-function Code({ code, event }: { code: string; event?: CodeEvent }) {
+function Code({ code, event, alone }: { code: string; event?: CodeEvent; alone: boolean }) {
+  const [open, setOpen] = useState(alone);
   const { title, causes, exact } = explainDtc(code);
   return (
     <View style={s.codeBox}>
       <Text style={s.code} selectable>{code}</Text>
       <Text style={s.text}>{title}</Text>
       {event && <Text style={s.dim}>{since(event)}</Text>}
+      {!open && causes.length > 0 && <Link label="სავარაუდო მიზეზები" onPress={() => setOpen(true)} />}
       {!exact && <Text style={s.dim}>ამ კოდის ზუსტი განმარტება აპში არ არის.{causes.length ? '' : ' მნიშვნელობა მარკაზეა დამოკიდებული: მოძებნეთ კოდი მანქანის მოდელთან ერთად.'}</Text>}
-      {causes.length > 0 && <Text style={s.dim}>{exact ? 'სავარაუდო მიზეზები:' : 'ამ ჯგუფის ხშირი მიზეზები:'}</Text>}
-      {causes.map((x) => <Text key={x} style={s.text}>• {x}</Text>)}
+      {open && causes.length > 0 && <Text style={s.dim}>{exact ? 'სავარაუდო მიზეზები:' : 'ამ ჯგუფის ხშირი მიზეზები:'}</Text>}
+      {open && causes.map((x) => <Text key={x} style={s.text}>• {x}</Text>)}
     </View>
   );
 }

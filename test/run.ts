@@ -15,6 +15,7 @@ import { ElmSimulator } from '../src/obd/simulator';
 import { readOnly, visible } from '../src/obd/terminal';
 import { checkSite, parseAddress, unsent, upload, type Item, type Sent } from '../src/upload';
 import { mileage, oilLeft, oilWarning, settle, typedKm, type Service } from '../src/service';
+import { listCars } from '../src/carList';
 import { warnings } from '../src/warnings';
 import type { Transport } from '../src/obd/transport';
 import { clearOnRequest, type ClearCommand } from '../src/remoteClear';
@@ -253,6 +254,25 @@ test('mileage grows with trips, and the oil change is due in time', () => {
   assert.equal(settle(settled, trips, Date.parse('2026-01-12T12:00:00Z')), settled);
   assert.equal(typedKm('62 000', true), 62000 * 1.609344);
   for (const bad of ['', '0', '-5', '12a', '99999999']) assert.equal(typedKm(bad, false), undefined);
+});
+
+test('lists every car that was connected, the newest first', () => {
+  const trip = (vin: string | undefined, end: string, km: number): Trip => ({ vin, start: end, end, km, maxSpeed: 50 });
+  const known = {
+    trips: [trip('A', '2026-12-20T10:00:00Z', 10), trip('A', '2026-12-19T10:00:00Z', 5), trip(undefined, '2026-12-01T10:00:00Z', 3)],
+    scans: [{ vin: 'A', at: '2026-12-18T10:00:00Z', stored: ['P0420'], pending: ['P0420', 'P0302'] }],
+    // C has nothing left but the time of its last check.
+    codeLog: { events: [], checked: { A: '2026-12-18T10:00:00Z', C: '2026-12-25T10:00:00Z', DEMO: '2026-12-30T10:00:00Z' } },
+    parked: [{ vin: 'A', at: '2026-12-21T10:00:00Z' }],
+  };
+  const rows = listCars(known, undefined, 'DEMO');
+  assert.deepEqual(rows.map((r) => [r.vin, r.last, r.trips, r.km, r.codes]), [
+    ['C', '2026-12-25T10:00:00Z', 0, 0, undefined],
+    ['A', '2026-12-21T10:00:00Z', 2, 15, 2],
+    [undefined, '2026-12-01T10:00:00Z', 1, 3, undefined],
+  ]);
+  const live = listCars(known, { vin: undefined }, 'DEMO');
+  assert.deepEqual(live.map((r) => [r.vin, r.now]), [[undefined, true], ['C', false], ['A', false]]);
 });
 
 test('the terminal shows every byte', () => assert.equal(visible('ATI\r\r\nELM\x00\x1f\r>'), 'ATI\nELM<00><1F>\n>'));

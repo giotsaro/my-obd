@@ -3,7 +3,7 @@ import { Text, TextInput, View } from 'react-native';
 import { useObdContext } from '../ObdContext';
 import type { ClearAnswer } from '../remoteClear';
 import type { SiteState } from '../useSite';
-import { Button, C, formatTime, s } from './ui';
+import { Button, C, Fold, formatTime, s, Toggle } from './ui';
 
 const PROBLEMS: Record<NonNullable<SiteState['error']>, string> = {
   ADDRESS: 'მისამართი არასწორია. ჩაწერეთ ისე, როგორც ბრაუზერში წერია: https://…',
@@ -53,22 +53,20 @@ export function Site() {
       </View>
     );
   }
+  const good = !problem && !site.busy && site.waiting === 0;
+  const state = site.busy ? 'იტვირთება…' : problem ? 'პრობლემაა' : good ? `ყველაფერი ატვირთულია${site.at ? ` · ${formatTime(site.at)}` : ''}` : `ასატვირთია: ${site.waiting ?? '…'}`;
   return (
-    <View style={s.card}>
-      <Text style={s.heading}>ჩემი საიტი</Text>
+    <Fold title="ჩემი საიტი" state={state} good={good} open={!!problem}>
       <Text style={s.dim}>{site.address}</Text>
-      {!problem && !site.busy && site.waiting === 0 && <Text style={s.ok}>ყველაფერი ატვირთულია{site.at ? ` · ${formatTime(site.at)}` : ''}</Text>}
-      {site.busy && <Text style={s.text}>იტვირთება…</Text>}
-      {!site.busy && !!site.waiting && <Text style={s.text}>ასატვირთია: {site.waiting}</Text>}
       {!!site.refused && <Text style={s.text}>საიტმა არ მიიღო ჩანაწერი: {site.refused}</Text>}
       {problem}
-      <Text style={s.text}>
-        ჩართვის შემდეგ კოდების წაშლა საიტიდანაც შეგეძლებათ. ტელეფონი მანქანასთან უნდა იყოს, ადაპტერსა და ინტერნეტთან დაკავშირებული, აპი კი გახსნილი, ან ფონური მუშაობა ჩართული. აპი კოდებს მხოლოდ ანთებაზე და დაუქოქავ მანქანაში წაშლის; თუ ამას ვერ დაადასტურებს, უარს იტყვის.
+      <Toggle label="კოდების წაშლა საიტიდან" on={settings.remoteClear} onChange={setRemoteClear} />
+      <Text style={s.dim}>
+        ტელეფონი მანქანასთან უნდა იყოს, ადაპტერსა და ინტერნეტთან დაკავშირებული, აპი კი გახსნილი, ან ფონური მუშაობა ჩართული. აპი კოდებს მხოლოდ ანთებაზე და დაუქოქავ მანქანაში წაშლის; თუ ამას ვერ დაადასტურებს, უარს იტყვის.
       </Text>
-      <Button label={`კოდების წაშლა საიტიდან: ${settings.remoteClear ? 'ჩართულია' : 'გამორთულია'}`} selected={settings.remoteClear} onPress={() => setRemoteClear(!settings.remoteClear)} />
       {remoteAnswer && <Text style={s.dim}>საიტის ბოლო მოთხოვნა, {formatTime(remoteAnswer.at)}: {describe(remoteAnswer)}</Text>}
       <Button label="ახლავე ატვირთვა" disabled={site.busy} onPress={site.send} />
       {!site.builtIn && <Button label="საიტის მოხსნა აპიდან" onPress={site.leave} />}
-    </View>
+    </Fold>
   );
 }

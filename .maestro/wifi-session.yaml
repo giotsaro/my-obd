@@ -8,6 +8,7 @@ appId: com.myobd.app
     visible: "ადაპტერთან დაკავშირება"
     timeout: 60000
 - tapOn: "ადაპტერთან დაკავშირება"
+- tapOn: "მისამართი: .*"
 - tapOn: "192.168.0.10"
 - eraseText: 20
 - inputText: "127.0.0.1"
@@ -87,7 +88,9 @@ appId: com.myobd.app
     text: "Not Now"
     optional: true
 - scrollUntilVisible:
-    element: "ყველაფერი ატვირთულია.*"
+    element: ".*ყველაფერი ატვირთულია.*"
+    centerElement: true
+- tapOn: ".*ყველაფერი ატვირთულია.*"
 - takeScreenshot: shots/site
 - scrollUntilVisible:
     element: "კოდების წაშლა საიტიდან: გამორთულია"
@@ -101,6 +104,7 @@ appId: com.myobd.app
     element: "გათიშვა"
     direction: UP
 - tapOn: "გათიშვა"
+- tapOn: "მისამართი: .*"
 - tapOn: "35000"
 - eraseText: 10
 - inputText: "35001"

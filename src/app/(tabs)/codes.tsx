@@ -30,13 +30,14 @@ export default function Codes() {
             <Button label="ადაპტერთან დაკავშირება" onPress={() => router.navigate('/connect')} />
           </>
         )}
-        {here && obd.scan && obd.scan.stored.length + obd.scan.pending.length > 0 && (
-          <Clear busy={!!obd.busy} onConfirm={() => obd.act('clear')} />
-        )}
       </View>
       {lastScan && (
         <View style={s.card}>
           <Scan scan={lastScan} eventOf={(code) => findCode(obd.codeLog, shownVin, code)} />
+          {/* After the codes, so that they are read first. */}
+          {here && obd.scan && obd.scan.stored.length + obd.scan.pending.length > 0 && (
+            <Clear busy={!!obd.busy} onConfirm={() => obd.act('clear')} />
+          )}
           {history.filter((x) => x.at !== lastScan.at).map((x) => <OldScan key={x.at} scan={x} />)}
         </View>
       )}

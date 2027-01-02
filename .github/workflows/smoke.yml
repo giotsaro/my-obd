@@ -23,4 +23,4 @@ jobs:
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screenshots
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: smoke-debug, path: debug, if-no-files-found: ignore }
+        with: { name: smoke-debug, path: debug, if-no-files-found: ignore, include-hidden-files: true }
