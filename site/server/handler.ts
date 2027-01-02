@@ -1,8 +1,10 @@
 import { channelName, isAllowed, isKey, MIN_KEY, noCookie, sessionCookie } from './auth.js';
 import type { Car, Listed, Point, Reading } from '../src/types.js';
-import { BadInput, time } from './check.js';
+import { array, bad, BadInput, obj, time } from './check.js';
 import { answerCommand, cancelCommand, createCommand, isId, lastCommands, openCommands } from './commands.js';
 import { prepare, type Db } from './db.js';
+import { backup } from './backup.js';
+import { notify, pushKeys, send, sendAll, subscribe, subscriptionOf, unsubscribe, type Send } from './push.js';
 import { upload } from './upload.js';
 import { lookUpCar } from './vin.js';
 
@@ -57,6 +59,7 @@ async function readPaths(db: Db, vin: string, from: string) {
   );
 }
 
+const mileageOf = (r: Reading) => r.mileage?.km ?? r.values[166];
 const REAL_VIN = /^[A-HJ-NPR-Z0-9]{17}$/;
 
 /** The car used last comes first. One without a name is looked up, once for each running copy of the server. */
@@ -67,7 +70,7 @@ async function listCars(db: Db, lookUp: typeof lookUpCar, tried: Set<string>) {
        min(id) FILTER (WHERE kind IN ('reading', 'scan', 'trip')) AS first, max(until) FILTER (WHERE kind IN ('reading', 'scan', 'trip')) AS last,
        (count(*) FILTER (WHERE kind = 'trip'))::int AS trips, sum((data::json->>'km')::float8) FILTER (WHERE kind = 'trip') AS km,
        (array_agg(data ORDER BY id DESC) FILTER (WHERE kind = 'scan'))[1] AS scan,
-       (array_agg(data ORDER BY id DESC) FILTER (WHERE kind = 'reading' AND data::json->'values'->'166' IS NOT NULL))[1] AS reading
+       (array_agg(data ORDER BY id DESC) FILTER (WHERE kind = 'reading' AND (data::json->'values'->'166' IS NOT NULL OR data::json->'mileage' IS NOT NULL)))[1] AS reading
      FROM obd.records GROUP BY vin ORDER BY max(until) DESC`,
   );
   return Promise.all(
@@ -86,7 +89,7 @@ async function listCars(db: Db, lookUp: typeof lookUpCar, tried: Set<string>) {
       }
       return {
         vin: r.vin, car, first: r.first ?? undefined, last: r.last ?? undefined, trips: r.trips, km: r.km ?? undefined,
-        scan: r.scan ? JSON.parse(r.scan) : undefined, mileage: r.reading ? (JSON.parse(r.reading) as Reading).values[166] : undefined,
+        scan: r.scan ? JSON.parse(r.scan) : undefined, mileage: r.reading ? mileageOf(JSON.parse(r.reading)) : undefined,
       };
     }),
   );
@@ -107,8 +110,9 @@ async function readCar(db: Db, vin: string): Promise<string> {
   return `{"reading":${reading[0] ?? 'null'},"parked":${parked[0] ?? 'null'},"scans":[${scans}],"codes":[${codes}],"trips":[${trips}],"commands":${JSON.stringify(commands)}}`;
 }
 
-export function createHandler(env: Env, db: Db | undefined, lookUp = lookUpCar) {
+export function createHandler(env: Env, db: Db | undefined, lookUp = lookUpCar, via: Send = send) {
   const tried = new Set<string>();
+  let wokenAt = 0;
   async function handle(r: Request): Promise<Response> {
     const key = (env.SITE_KEY ?? '').trim();
     // Printable ASCII only: the app sends the key in a header.
@@ -125,6 +129,16 @@ export function createHandler(env: Env, db: Db | undefined, lookUp = lookUpCar) 
       return json({}, 200, { 'Set-Cookie': sessionCookie(key) });
     }
     if (route === 'POST logout') return json({}, 200, { 'Set-Cookie': noCookie });
+    // The host calls this a few times a day, because the free database is stopped after a quiet week. It tells nothing, so anyone may.
+    if (route === 'GET awake') {
+      if (!db) throw new Fail(503, 'db');
+      if (Date.now() - wokenAt > 60000) {
+        wokenAt = Date.now();
+        await prepare(db);
+        for (const table of ['records', 'commands', 'devices', 'notices']) await db.query(`SELECT count(*) FROM obd.${table}`);
+      }
+      return json({ ok: true });
+    }
     if (!isAllowed(r, key)) throw new Fail(401, 'შეიყვანეთ გასაღები.');
     if (route === 'GET ping') return json({ ok: true, version: 1 });
     if (route === 'GET realtime') {
@@ -136,7 +150,31 @@ export function createHandler(env: Env, db: Db | undefined, lookUp = lookUpCar) 
     await prepare(db);
     const vin = url.searchParams.get('vin') ?? '';
 
-    if (route === 'POST upload') return json(await upload(db, await read(r)));
+    if (route === 'POST upload') {
+      const { rows, ...answer } = await upload(db, await read(r));
+      // What is stored is stored, also when nobody could be told.
+      await notify(db, key, url.origin, rows, via).catch((e) => console.error('notify', e));
+      return json(answer);
+    }
+    if (route === 'GET push') return json({ key: pushKeys(key).publicKey });
+    if (route === 'POST push') {
+      await subscribe(db, subscriptionOf(await read(r)));
+      return json({});
+    }
+    if (route === 'DELETE push') {
+      await unsubscribe(db, obj(await read(r), 'body').endpoint);
+      return json({});
+    }
+    if (r.method === 'POST' && name === 'push' && id === 'test') {
+      const endpoint = obj(await read(r), 'body').endpoint;
+      return json({ sent: await sendAll(db, key, url.origin, { title: 'ჩემი OBD', body: 'შეტყობინებები მუშაობს.', url: '/#/' }, via, typeof endpoint === 'string' ? endpoint : bad('endpoint')) });
+    }
+    if (route === 'POST backup') {
+      const { after } = obj(await read(r), 'body');
+      const from = after == null ? undefined : array(after, 'after');
+      if (from && (from.length !== 3 || from.some((x) => typeof x !== 'string'))) bad('after');
+      return reply(await backup(db, from as [string, string, string] | undefined));
+    }
     if (route === 'GET commands') return json({ commands: await openCommands(db) });
     if (route === 'POST commands') return json(await createCommand(db, await read(r)));
     if (name === 'commands' && id !== undefined) {
@@ -156,6 +194,7 @@ export function createHandler(env: Env, db: Db | undefined, lookUp = lookUpCar) 
     if (route === 'DELETE car') {
       await db.query('DELETE FROM obd.records WHERE vin = $1', [vin]);
       await db.query('DELETE FROM obd.commands WHERE vin = $1', [vin]);
+      await db.query('DELETE FROM obd.notices WHERE vin = $1', [vin]);
       return json({});
     }
     if (route === 'GET paths') return json(await readPaths(db, vin, time(url.searchParams.get('from'), 'from')));

@@ -101,6 +101,11 @@ export function useLive(signedIn: boolean) {
     if (DEMO) void import('./demo').then((d) => d.toTerminal(m, hear, () => setPhone(d.phoneNow())));
     else say('terminal', m);
   };
+  /** Asks the app to look for codes now. It only reads, so the channel is enough. */
+  const check = () => {
+    if (DEMO) void import('./demo').then((d) => d.checkNow(() => setPhone(d.phoneNow())));
+    else say('check', {});
+  };
   const clearLog = () => setLog((l) => ({ ...l, text: '' }));
-  return { lives, phone, log: log.text, clearLog, tell, poke, demoOn, setDemoOn };
+  return { lives, phone, log: log.text, clearLog, tell, poke, check, demoOn, setDemoOn };
 }

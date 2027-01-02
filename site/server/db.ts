@@ -9,6 +9,7 @@ export type Db = {
 /**
  * `records.id` is the time of an item, or empty for the one 'car' row of a car. A trip's path is a row of its
  * own ('path'), so that the list of trips stays small. Times are ISO text and compare as text.
+ * `notices` are the occasions already told about, so that each is told once.
  * The tables are in a schema of their own because Supabase opens `public` to its web API.
  */
 const SCHEMA = `
@@ -21,6 +22,10 @@ CREATE TABLE IF NOT EXISTS obd.records (
 CREATE TABLE IF NOT EXISTS obd.commands (
   id uuid PRIMARY KEY, vin text NOT NULL, codes text NOT NULL, created timestamptz NOT NULL DEFAULT now(),
   expires timestamptz NOT NULL, status text NOT NULL DEFAULT 'open', result text);
+CREATE TABLE IF NOT EXISTS obd.devices (endpoint text PRIMARY KEY, data text NOT NULL, created timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS obd.notices (vin text NOT NULL, id text NOT NULL, created timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (vin, id));
+ALTER TABLE obd.devices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE obd.notices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE obd.records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE obd.commands ENABLE ROW LEVEL SECURITY;
 COMMIT;`;

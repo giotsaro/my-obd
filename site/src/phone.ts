@@ -1,5 +1,5 @@
 import { readOnly } from '../../src/obd/terminal';
-import type { Scan } from './types';
+import type { Mileage, Oil, Scan } from './types';
 
 /** What the app says about itself, straight from the phone. Nothing of it is stored. */
 export type Phone = {
@@ -17,10 +17,8 @@ export type Phone = {
   /** The last check, also when it found nothing new. */
   scan?: Scan;
   remoteClear?: boolean;
-  /** `exact`: read from the car; otherwise typed by the person, with the recorded trips added. */
-  mileage?: { km: number; exact: boolean };
-  /** Mileage at the last oil change, how often it is due, and what is left: negative when overdue. */
-  oil?: { km: number; every: number; left?: number };
+  mileage?: Mileage;
+  oil?: Oil;
   savedAt?: string;
 };
 /** What the site may say to the app's terminal. The app checks the command again. */
@@ -42,6 +40,7 @@ export function phoneOf(message: unknown): Phone | undefined {
   const { trip, scan, mileage, oil } = m;
   const [total, changed, every] = [number(mileage?.km), number(oil?.km), number(oil?.every)];
   const [start, km, at, stored] = [time(trip?.start), number(trip?.km), time(scan?.at), codes(scan?.stored)];
+  const [ready, waiting] = [codes(scan?.monitors?.ready), codes(scan?.monitors?.waiting)];
   return {
     state,
     link: one(m.link, ['wifi', 'ble', 'demo']),
@@ -52,7 +51,7 @@ export function phoneOf(message: unknown): Phone | undefined {
     busy: one(m.busy, ['scan', 'clear']),
     trip: start && km !== undefined ? { start, km, maxSpeed: number(trip.maxSpeed) ?? 0, movingSeconds: number(trip.movingSeconds), litres: number(trip.litres) } : undefined,
     terminal: one(m.terminal, ['closed', 'opening', 'open']) ?? 'closed',
-    scan: at && stored ? { at, stored, pending: codes(scan.pending) ?? [], permanent: codes(scan.permanent), checkEngine: typeof scan.checkEngine === 'boolean' ? scan.checkEngine : undefined, milKm: number(scan.milKm), milMinutes: number(scan.milMinutes) } : undefined,
+    scan: at && stored ? { at, stored, pending: codes(scan.pending) ?? [], permanent: codes(scan.permanent), checkEngine: typeof scan.checkEngine === 'boolean' ? scan.checkEngine : undefined, milKm: number(scan.milKm), milMinutes: number(scan.milMinutes), clearedKm: number(scan.clearedKm), clearedMinutes: number(scan.clearedMinutes), warmUps: number(scan.warmUps), monitors: ready && waiting ? { ready, waiting } : undefined } : undefined,
     remoteClear: typeof m.remoteClear === 'boolean' ? m.remoteClear : undefined,
     mileage: total === undefined ? undefined : { km: total, exact: mileage.exact === true },
     oil: changed === undefined || every === undefined ? undefined : { km: changed, every, left: number(oil.left) },

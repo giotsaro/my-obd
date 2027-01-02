@@ -104,11 +104,24 @@ export function park() {
 
 let terminal: Phone['terminal'] = 'closed';
 let said = 0;
+let checking = false;
+let checkedAt: string | undefined;
+/** The app's answer to "check now". */
+export function checkNow(changed: () => void) {
+  checking = true;
+  changed();
+  setTimeout(() => {
+    checking = false;
+    checkedAt = iso(Date.now());
+    if (started !== undefined) changed();
+  }, 2500);
+}
 let car = new ElmSimulator(VIN);
 export function phoneNow(): Phone {
   const minutes = started === undefined ? 0 : (Date.now() - started) / MINUTE;
   return {
     state: 'connected', link: 'demo', adapter: 'ELM327 v1.5', vin: VIN, terminal, mileage: { km: 87420, exact: false }, oil: { km: 79800, every: 8000, left: 380 }, savedAt: data.scans[0].at,
+    busy: checking ? 'scan' : undefined, scan: checkedAt ? { ...data.scans[0], at: checkedAt } : undefined,
     trip: { start: iso(started ?? Date.now()), km: minutes * 0.47, maxSpeed: 65, movingSeconds: minutes * 50, litres: minutes * 0.03 },
   };
 }

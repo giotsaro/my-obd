@@ -7,7 +7,7 @@ import { inPeriod, Period } from './period';
 import { Readings, Totals, Warnings } from './parts';
 import { OilWarning, PhoneCard, Service, Underway } from './PhoneCard';
 import type { Phone } from './phone';
-import type { CarData, Live, Trip } from './types';
+import type { CarData, Live, Reading, Trip } from './types';
 
 const ENGINE = { off: 'ძრავი გამორთულია', running: 'ძრავი მუშაობს', unknown: '' };
 
@@ -40,6 +40,7 @@ export function Home({ name, vin, data, live, phone }: { name: string; vin: stri
   const reading = live ?? data.reading;
   /** The app shows this very car. */
   const own = phone && (phone.vin ?? '') === vin ? phone : undefined;
+  const service: Pick<Reading, 'mileage' | 'oil'> = own && (own.mileage || own.oil) ? own : (data.reading ?? {});
   return (
     <>
       <div className="top">
@@ -53,7 +54,7 @@ export function Home({ name, vin, data, live, phone }: { name: string; vin: stri
       </div>
       <PhoneCard phone={phone} sending={!!live} />
       {reading && <Warnings reading={reading} />}
-      {own && <OilWarning phone={own} />}
+      <OilWarning oil={service.oil} />
       {(live || data.trips.length > 0) && (
         <Period days={watching ? undefined : days} set={choose}>
           {live && <button className="live" aria-pressed={watching} onClick={() => choose('live')}>ცოცხლად</button>}
@@ -72,7 +73,7 @@ export function Home({ name, vin, data, live, phone }: { name: string; vin: stri
         {days === 1 ? data.trips.length > 0 && <Today trips={trips} last={data.trips[0]} />
           : trips.length > 0 ? <Chart trips={trips} days={days} />
           : <p className="card dim">ამ დროში მგზავრობა არ ჩაწერილა.</p>}
-        {own && <Service phone={own} />}
+        <Service {...service} />
         {parked && live?.engine !== 'running' && (
           <div className="card">
             <h2>სად დგას მანქანა</h2>

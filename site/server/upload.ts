@@ -1,8 +1,8 @@
 import type { Car, CodeSpan, Parked, Reading, Scan, Trip } from '../src/types.js';
-import { array, bad, BadInput, bool, code, codes, degrees, maybe, num, obj, positive, text, time, values, vinOf, type Obj } from './check.js';
+import { array, bad, BadInput, bool, code, codes, degrees, maybe, num, obj, positive, text, time, values, vinOf, type Check, type Obj } from './check.js';
 import type { Db } from './db.js';
 
-type Row = { vin: string; kind: string; id: string; until: string; data: string };
+export type Row = { vin: string; kind: string; id: string; until: string; data: string };
 type Item = { id: string; rows: Row[] };
 
 const MAX_ITEMS = 20;
@@ -10,6 +10,11 @@ const MAX_POINTS = 5000;
 
 const row = (vin: string, kind: string, id: string, data: object, until = id): Row => ({ vin, kind, id, until, data: JSON.stringify(data) });
 
+const names: Check<string[]> = (v, what) => array(v, what).slice(0, 30).map((x) => (typeof x === 'string' && /^[a-zA-Z0-9]{1,30}$/.test(x) ? x : bad(what)));
+const monitorsOf: Check<NonNullable<Scan['monitors']>> = (v, what) => {
+  const o = obj(v, what);
+  return { ready: names(o.ready, what), waiting: names(o.waiting, what) };
+};
 export function scanOf(v: unknown): Scan {
   const o = obj(v, 'scan');
   return {
@@ -20,6 +25,10 @@ export function scanOf(v: unknown): Scan {
     checkEngine: maybe(o.checkEngine, bool, 'checkEngine'),
     milKm: maybe(o.milKm, positive, 'milKm'),
     milMinutes: maybe(o.milMinutes, positive, 'milMinutes'),
+    clearedKm: maybe(o.clearedKm, positive, 'clearedKm'),
+    clearedMinutes: maybe(o.clearedMinutes, positive, 'clearedMinutes'),
+    warmUps: maybe(o.warmUps, positive, 'warmUps'),
+    monitors: maybe(o.monitors, monitorsOf, 'monitors'),
   };
 }
 
@@ -46,11 +55,16 @@ const LISTS: Record<string, (o: Obj) => Item> = {
   },
   readings(o) {
     const f = maybe(o.fuel, obj, 'fuel');
+    const m = maybe(o.mileage, obj, 'mileage');
+    const oil = maybe(o.oil, obj, 'oil');
     const data: Reading = {
       at: time(o.at, 'at'),
       voltage: maybe(o.voltage, num, 'voltage'),
       values: values(o.values, 'values'),
       fuel: f && { litres: positive(f.litres, 'fuel'), per: f.per === 'hour' ? 'hour' : '100km', estimated: f.estimated === true },
+      restVoltage: maybe(o.restVoltage, positive, 'restVoltage'),
+      mileage: m && { km: positive(m.km, 'mileage'), exact: m.exact === true },
+      oil: oil && { km: positive(oil.km, 'oil'), every: positive(oil.every, 'oil'), left: maybe(oil.left, num, 'oil') },
     };
     return { id: data.at, rows: [row(vinOf(o.vin), 'reading', data.at, data)] };
   },
@@ -132,5 +146,5 @@ export async function upload(db: Db, body: unknown) {
       [JSON.stringify([...rows.values()])],
     );
   }
-  return { saved, errors };
+  return { saved, errors, rows: [...rows.values()] };
 }

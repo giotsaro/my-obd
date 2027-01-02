@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { explainDtc } from '../../src/obd/dtc';
 import { api } from './api';
 import { clock, hasVin, when } from './format';
@@ -77,6 +77,46 @@ function obstacle(vin: string, phone?: Phone, live?: Live): string | undefined {
   return (phone.vin ?? '') === vin ? undefined : 'ტელეფონი ახლა სხვა მანქანასთანაა დაკავშირებული.';
 }
 
+/** How long the app has to say that it has begun, and then to finish. */
+const BEGIN_MS = 15000;
+const FINISH_MS = 60000;
+
+function CheckNow({ phone, scan, check }: { phone: Phone; scan?: Scan; check: () => void }) {
+  /** The check that was the last one when this was asked. */
+  const [asked, setAsked] = useState<{ before?: string; error?: string }>();
+  const [said, setSaid] = useState<{ text: string; good: boolean }>();
+  const working = phone.busy === 'scan';
+  const found = asked && phone.scan && phone.scan.at !== asked.before ? phone.scan : undefined;
+  const failed = asked && !working && phone.error !== asked.error ? phone.error : undefined;
+  useEffect(() => {
+    if (found) {
+      const n = codesOf(found).length;
+      setSaid({ text: n ? `შემოწმდა. კოდები: ${n}.` : 'შემოწმდა. კოდები არ მოიძებნა.', good: !n });
+    } else if (failed) setSaid({ text: failed, good: false });
+    if (found || failed) setAsked(undefined);
+  }, [found, failed]);
+  useEffect(() => {
+    if (!asked) return;
+    const t = setTimeout(() => {
+      setAsked(undefined);
+      setSaid({ text: working ? 'შემოწმება გაჭიანურდა. შედეგი აქ გამოჩნდება, როცა დასრულდება.' : 'აპმა არ უპასუხა. ახალი ვერსია დააყენეთ ან გახსენით აპი და სცადეთ თავიდან.', good: false });
+    }, working ? FINISH_MS : BEGIN_MS);
+    return () => clearTimeout(t);
+  }, [asked, working]);
+
+  const reason = phone.terminal !== 'closed' ? 'ტერმინალი ღიაა. შესამოწმებლად ჯერ დახურეთ.'
+    : phone.state !== 'connected' && phone.state !== 'asleep' ? 'ტელეფონი ადაპტერთან დაკავშირებული არ არის.' : undefined;
+  return (
+    <div className="card">
+      <button disabled={!!reason || working || !!asked} onClick={() => { setSaid(undefined); setAsked({ before: phone.scan?.at ?? scan?.at, error: phone.error }); check(); }}>
+        {working || asked ? 'მოწმდება…' : 'კოდების შემოწმება ახლა'}
+      </button>
+      {reason && <p className="dim">{reason}</p>}
+      {said && <p className={said.good ? 'ok' : undefined} role="status">{said.text}</p>}
+    </div>
+  );
+}
+
 function Clear({ vin, scan, command, live, phone, poke, reload }: { vin: string; scan: Scan; command?: Command; live?: Live; phone?: Phone; poke: () => void; reload: () => Promise<void> }) {
   const waiting = command?.status === 'open';
   useEffect(() => {
@@ -127,13 +167,14 @@ function Clear({ vin, scan, command, live, phone, poke, reload }: { vin: string;
   );
 }
 
-export function Codes({ vin, data, live, phone, poke, reload }: { vin: string; data: CarData; live?: Live; phone?: Phone; poke: () => void; reload: () => Promise<void> }) {
+export function Codes({ vin, data, live, phone, poke, check, reload }: { vin: string; data: CarData; live?: Live; phone?: Phone; poke: () => void; check: () => void; reload: () => Promise<void> }) {
   const [last, ...older] = data.scans;
   const gone = data.codes.filter((c) => c.goneAt);
   const closed = data.commands.filter((c) => c.status !== 'open');
   return (
     <>
       <h1>შეცდომის კოდები</h1>
+      {phone && (phone.state !== 'connected' || (phone.vin ?? '') === vin) && <CheckNow phone={phone} scan={last} check={check} />}
       {!last && <p className="card">შემოწმება ჯერ არ არის.</p>}
       <div className="pair">
         {last && (

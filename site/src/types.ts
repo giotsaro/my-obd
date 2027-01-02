@@ -9,6 +9,12 @@ export type Scan = {
   /** How far and how long the engine has run with the warning light on. */
   milKm?: number;
   milMinutes?: number;
+  /** Since the codes were last cleared. */
+  clearedKm?: number;
+  clearedMinutes?: number;
+  warmUps?: number;
+  /** The car's tests of itself: src/readiness.ts of the app names them. */
+  monitors?: { ready: string[]; waiting: string[] };
 };
 /** A car in the list of all. The rest is missing for one that has only been seen live. */
 export type Listed = {
@@ -22,16 +28,24 @@ export type Listed = {
   km?: number;
   /** The last check. */
   scan?: Scan;
-  /** As the car itself gave it last. */
+  /** The last known. */
   mileage?: number;
 };
 /** One time that a code was there. It came on between `notSeenAt` and `firstSeen`. */
 export type CodeSpan = { code: string; firstSeen: string; notSeenAt?: string; goneAt?: string };
+/** `exact`: read from the car; otherwise typed by the person, with the recorded trips added. */
+export type Mileage = { km: number; exact: boolean };
+/** Mileage at the last oil change, how often it is due, and what is left: negative when overdue. */
+export type Oil = { km: number; every: number; left?: number };
 export type Reading = {
   at: string;
   voltage?: number;
   values: Record<string, number>;
   fuel?: { litres: number; per: '100km' | 'hour'; estimated: boolean };
+  /** The lowest of the battery with the engine off. */
+  restVoltage?: number;
+  mileage?: Mileage;
+  oil?: Oil;
 };
 export type Live = Reading & { vin?: string; engine: 'off' | 'running' | 'unknown' };
 export type Parked = { at: string; lat: number; lon: number };

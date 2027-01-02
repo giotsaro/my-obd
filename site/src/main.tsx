@@ -12,6 +12,8 @@ import { Confirm } from './parts';
 import { Shell } from './Shell';
 import './style.css';
 import { Terminal } from './Terminal';
+import { Backup } from './Backup';
+import { Push } from './Push';
 import { Bluetooth } from './Bluetooth';
 import { PhoneCard } from './PhoneCard';
 import { withLatest } from './phone';
@@ -51,7 +53,7 @@ function App() {
   const [state, setState] = useState<State>();
   const [signedOut, setSignedOut] = useState(false);
   const [error, setError] = useState('');
-  const { lives, phone, log, clearLog, tell, poke, demoOn, setDemoOn } = useLive(!!state);
+  const { lives, phone, log, clearLog, tell, poke, check, demoOn, setDemoOn } = useLive(!!state);
   /** The car to show; undefined for the one used last. */
   const wanted = useRef<string>(undefined);
   /** Only the newest answer counts. */
@@ -84,6 +86,16 @@ function App() {
   const live = vin === undefined ? undefined : lives[vin];
 
   useEffect(() => void reload(), [reload]);
+  // A notice was tapped while the site was open.
+  useEffect(() => {
+    const open = ({ data }: MessageEvent) => {
+      if (typeof data?.open !== 'string') return;
+      location.hash = data.open;
+      void reload();
+    };
+    navigator.serviceWorker?.addEventListener('message', open);
+    return () => navigator.serviceWorker?.removeEventListener('message', open);
+  }, [reload]);
   // The drive that has just ended is uploaded about then.
   const sending = Object.keys(lives).sort().join();
   const before = useRef(sending);
@@ -138,6 +150,8 @@ function App() {
       <>
         <h1>პარამეტრები</h1>
         <div className="options">
+          {!DEMO && <Push />}
+          {!DEMO && <Backup />}
           {cars.map((c) => (
             <div key={c.vin} className="card">
               <h2>{nameOf(c, cars)}</h2>
@@ -174,7 +188,7 @@ function App() {
     );
   } else if (page === 'trips' || page === 'trip') content = <Trips key={car.vin} vin={car.vin} trips={data.trips} id={page === 'trip' ? id : undefined} reload={reload} />;
   else if (page === 'map') content = <MapPage key={car.vin} vin={car.vin} data={data} />;
-  else if (page === 'codes') content = <Codes key={car.vin} vin={car.vin} data={data} live={live} phone={phone} poke={poke} reload={reload} />;
+  else if (page === 'codes') content = <Codes key={car.vin} vin={car.vin} data={data} live={live} phone={phone} poke={poke} check={check} reload={reload} />;
   else content = <Home key={`${car.vin} ${demoOn}`} name={nameOf(car, cars)} vin={car.vin} data={data} live={live} phone={phone} />;
 
   return (

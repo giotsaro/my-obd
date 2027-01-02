@@ -3,6 +3,7 @@ import { oilWarning } from '../../src/service';
 import { clock, duration, when } from './format';
 import type { Phone } from './phone';
 import { Tile } from './parts';
+import type { Mileage, Oil } from './types';
 
 const STATE = {
   idle: 'ადაპტერი დაკავშირებული არ არის',
@@ -49,12 +50,11 @@ export function PhoneCard({ phone, sending, here }: { phone?: Phone; sending?: b
 }
 
 const km = (n: number) => `${Math.round(n).toLocaleString('ka')} კმ`;
-export function OilWarning({ phone }: { phone: Phone }) {
-  const text = oilWarning(phone.oil?.left);
+export function OilWarning({ oil }: { oil?: Oil }) {
+  const text = oilWarning(oil?.left);
   return text ? <p className="warning">{text}</p> : null;
 }
-/** Kept by the app only, so it is here while the app is open. */
-export function Service({ phone: { mileage, oil } }: { phone: Phone }) {
+export function Service({ mileage, oil }: { mileage?: Mileage; oil?: Oil }) {
   if (!mileage && !oil) return null;
   return (
     <div className="card">
